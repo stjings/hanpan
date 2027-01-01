@@ -20,7 +20,7 @@ export function Bag({ gear, camp, color, dress, floor, wait, act, close }: { gea
     const set = gear.sets[gear.set], chosen = gear.bag.find((g) => g.uid === pick), worn = SLOTS.map((s) => gear.bag.find((g) => g.uid === set[s]));
     const gap = (n: number) => (n >= floor ? 'is_good' : n >= floor - 3 ? '' : 'is_bad');
     return <Window id="bag" title="가방" width={820} close={close}>
-        <nav class="mine_tabs">{([['bag', '장비와 강화'], ['wear', `옷장 ${gear.costumes.length}/${COSTUMES.length}`], ['craft', '제작과 연계'], ['codex', `장비 도감 ${gear.found.length}/${ITEMS.length}`]] as [tab, string][]).map(([k, name]) => <button key={k} class={tab === k ? 'is_on' : ''} onClick={() => set_tab(k)}>{name}</button>)}
+        <nav class="mine_tabs">{([['bag', '장비와 강화'], ['wear', `코스튬 ${gear.costumes.length}/${COSTUMES.length}`], ['craft', '제작과 연계'], ['codex', `장비 도감 ${gear.found.length}/${ITEMS.length}`]] as [tab, string][]).map(([k, name]) => <button key={k} class={tab === k ? 'is_on' : ''} onClick={() => set_tab(k)}>{name}</button>)}
             <span>광석 <b>{gear.ore}</b> · 수정 <b>{gear.crystal}</b></span></nav>
         {tab === 'bag' && <div class="mine_split">
             <div>

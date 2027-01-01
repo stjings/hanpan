@@ -61,6 +61,7 @@ export function Talk({ log, say, close }: { log: line[]; say: (n: number) => voi
     const list = useRef<HTMLUListElement>(null);
     const end = (el: HTMLUListElement | null) => { list.current = el; if (el) el.scrollTop = el.scrollHeight; };
     return <Window id="talk" title="말하기와 기록" width={520} close={close}>
+        <p class="mine_tip">누르면 모두에게 보여요. <kbd>4</kbd>~<kbd>9</kbd>는 이 창을 열지 않아도 바로 나가요.</p>
         <div class="mine_says">{SAYS.map((w, n) => <button key={w.id} class={w.loud ? 'is_loud' : ''} onClick={() => { say(n); close(); }}><Sprite id={`f_${w.id}`} size={32} /><span>{w.text}</span>{w.key && <kbd>{w.key}</kbd>}</button>)}</div>
         <ul class="mine_log is_full" ref={end}>{log.length ? log.map((x) => <Line key={x.key} x={x} />) : <li>아직 아무 일도 없었어요.</li>}</ul>
     </Window>;

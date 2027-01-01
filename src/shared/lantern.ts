@@ -946,6 +946,8 @@ function swing(s: lantern_state, rng: rng, m: miner, blocked: boolean) {
         if (prop) { m.swing = swing_wait(m); smash(s, rng, m, prop); }
         else if (m.attack) { m.swing = swing_wait(m); dig(s, rng, m); }
         else if (blocked && dig(s, rng, m)) m.swing = swing_wait(m) / (worn(m).map((g) => AUTO_DIG[g.id]).find(Boolean) ?? 1);
+        // 부술 수 없는 벽은 깡 소리로 알린다. 아무 반응이 없으면 고장 난 줄 안다
+        else if (blocked) { const hard = { x: m.x + Math.sign(m.dx) * 0.9, y: m.y + Math.sign(m.dy) * 0.9 }; if (solid(s.tiles, hard.x, hard.y)) { m.swing = swing_wait(m); s.events.push({ e: 'clank', x: m.x + Math.sign(m.dx) * 0.5, y: m.y + Math.sign(m.dy) * 0.5, id: m.id }); } }
         return;
     }
     m.swing = swing_wait(m);

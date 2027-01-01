@@ -35,7 +35,7 @@ export const breaks = (kind: mob_kind) => kind === 'mole' || breaker(kind) > 0;
 function pay(m: miner, cost: { ore?: number; wood?: number; gel?: number; crystal?: number }): string | null {
     const names = { ore: '광석', wood: '나무', gel: '점액', crystal: '수정' } as const, keys = Object.keys(names) as (keyof typeof names)[];
     const short = keys.find((k) => m[k] < (cost[k] ?? 0));
-    if (short) return `${names[short]} ${cost[short]}개가 필요해요.`;
+    if (short) return `${names[short]} ${cost[short]}개가 필요해요.${short === 'wood' ? ' 벽에 박힌 나무와 뿌리를 캐 보세요.' : ''}`;
     for (const k of keys) m[k] -= cost[k] ?? 0;
     m.rev++;
     return null;

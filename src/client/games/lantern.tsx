@@ -82,8 +82,8 @@ const LESSONS = {
     giant: ['giant_ore', '거대 광맥이에요', '곁에 있으면 저절로 캐요. 여럿이면 몇 배 빨라요.'],
     switch: ['switch_off', '벽 속 스위치예요', 'E로 누르면 먼 곳의 소굴이 터지며 드러나요. 보물도, 몬스터도 많아요.'],
     goal: ['t_seek', '목표가 생겼어요', '하늘색 화살표를 따라 파고들면 닿아요.'],
-    say: ['f_come', '4~9로 말해요', '머리 위와 기록에 떠요. Enter를 누르면 더 많은 표정이 있어요.'],
-    costume: ['c_cat', '코스튬을 얻었어요', 'I를 누르고 옷장에서 갈아입으세요.'],
+    say: ['f_come', '4~9로 말해요', '오른쪽 위 내 카드와 기록에 떠요. Enter를 누르면 더 많은 표정이 있어요.'],
+    costume: ['c_cat', '코스튬을 얻었어요', 'I를 누르고 코스튬 탭에서 갈아입으세요.'],
     tomb: ['tomb', '마지막 화로에서 일어났어요', '장비와 재료는 그대로예요. 온 길도 남아 있어요.'],
 } satisfies Record<string, [string, string, string]>;
 type lesson = keyof typeof LESSONS;
@@ -176,6 +176,7 @@ export function lantern_page({ code }: { code: string }) {
             if (e.e === 'loot') { if (!mine) return; sfx(e.n! >= 2 ? 'rare' : 'loot'); return write(`님이 ${RARITY[e.n!].name} ${josa(def_of(e.k!).name, '을', '를')} 획득했습니다`, e.k, e.n! >= 2 ? 'good' : '', you); }
             if (e.e === 'memory') { if (!mine) return; const m = def_of(e.k!).memory; sfx('memory'); return notify(`도감에 새김: ${STAT_NAMES[m.stat]} +${m.value} 영구`, e.k, 'good'); }
             if (e.e === 'full') { if (mine) notify(`가방이 가득 차 ${def_of(e.k!).name}을 광석 ${e.n}개로 바꿨어요`, e.k); return; }
+            if (e.e === 'clank') { if (mine) sfx('block', 0.5); return; }
             if (['hurt', 'block', 'swap', 'forge', 'heal'].includes(e.e)) return sfx(e.e, mine ? 1 : 0.35);
             sfx(e.e);
         };
@@ -312,7 +313,7 @@ export function lantern_page({ code }: { code: string }) {
         {in_dark && <div class="lantern_dread" />}
         {low && <div class="lantern_dread is_near" />}
         {room && view && me && gear && phase !== 'dead' && !view.scene && <Hud room={room} view={view} me={me} gear={gear} cooldowns={cooldowns} scene={scene.current} open={set_open} act={act} building={building} set_building={set_building} />}
-        {phase === 'play' && open !== 'talk' && <ul class="mine_log" aria-label="기록">{log.slice(-LOG_SHOWN).filter((x) => Date.now() - x.ms < LOG_FRESH_MS).map((x) => <Line key={x.key} x={x} />)}</ul>}
+        {phase === 'play' && open !== 'talk' && <ul class={building ? 'mine_log is_up' : 'mine_log'} aria-label="기록">{log.slice(-LOG_SHOWN).filter((x) => Date.now() - x.ms < LOG_FRESH_MS).map((x) => <Line key={x.key} x={x} />)}</ul>}
         {view?.scene && <div class="lantern_cinema"><p>{view.goal?.name ?? '숨은 방'}<small>스페이스로 넘기기</small></p></div>}
         {banner && phase === 'play' && !view?.scene && <p class={`lantern_banner is_${banner.tone}`} key={banner.key}>{banner.text}</p>}
         {lesson && phase === 'play' && !view?.scene && <button class="lantern_lesson" key={lesson} onClick={(e) => { set_lessons((l) => l.slice(1)); e.currentTarget.blur(); }}><Icon id={LESSONS[lesson][0]} size={48} /><span><b>{LESSONS[lesson][1]}</b>{LESSONS[lesson][2]}</span></button>}
@@ -336,13 +337,14 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act, building, set_
     const left = view.gate - view.floor, known = view.borders.filter((b) => b.kind), plan = BUILDS[self.build], fort = view.forts.find((f) => f.state === 'fight');
     const MATS = [['ore', 'm_ore'], ['wood', 'm_wood'], ['gel', 'm_gel'], ['crystal', 'm_crystal']] as const, price = (b: typeof plan) => MATS.filter(([k]) => b.cost[k]), rich = (b: typeof plan) => MATS.every(([k]) => gear[k] >= (b.cost[k] ?? 0));
     return <>
-        {view.miners.length > 1 && <ul class="lantern_party">
-            {view.miners.filter((m) => m.id !== me.id).map((m) => <li key={m.id} class={m.away ? 'is_away' : `s_${m.status}${m.alarm ? ' is_alarm' : ''}`} style={{ '--c': COLORS[m.color][0] }}>
+        <ul class="lantern_party" aria-label="파티">
+            {[me, ...view.miners.filter((m) => m.id !== me.id)].map((m) => { const word = m.away ? undefined : SAYS.find((w) => w.id === m.mood); return <li key={m.id} class={`${m.away ? 'is_away' : `s_${m.status}${m.alarm && m !== me ? ' is_alarm' : ''}`}${word ? ' is_talking' : ''}`} style={{ '--c': COLORS[m.color][0] }}>
                 <img class="sprite" src={draw_hero(m.look, m.color, m.dress)} width={32} height={40} alt="" />
                 <div><b>{m.name}</b><span class={`lantern_bar${m.hp < m.max * LOW_HP ? ' is_low' : ''}`}><i style={{ width: `${m.hp / m.max * 100}%` }} /></span></div>
                 <span>{m.away ? '자리 비움' : m.status === 'down' ? `${m.bleed}초` : m.status === 'dead' ? '묘비' : m.hp}</span>
-            </li>)}
-        </ul>}
+                {word && <p class={word.loud ? 'is_loud' : ''} key={word.id}><Sprite id={`f_${word.id}`} size={32} />{word.text}</p>}
+            </li>; })}
+        </ul>
         <div class="lantern_goal"><b>{view.floor}층 · {theme.name}</b>
             {view.boss ? <><span>{view.boss.name}{view.boss.kind === 'boss_warden' ? ` · ${view.boss.phase}단계` : ''}</span><span class={`lantern_boss${view.boss.shield ? ' is_shield' : ''}`}><i style={{ width: `${view.boss.hp / view.boss.max * 100}%` }} /></span></>
                 : fort ? <><span>수정 심장 지키기 · {fort.left ? `${fort.wave + 1}번째 무리까지 ${fort.left}초` : `${fort.wave}번째 무리, 남은 적 ${fort.foes}`}</span><span class="lantern_boss is_core"><i style={{ width: `${fort.hp / fort.max * 100}%` }} /></span></>
@@ -353,7 +355,7 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act, building, set_
             {known.length > 0 && <span class="lantern_curses">{known.map((b) => <em key={b.key} class="is_bell">{KIND_NAMES[b.kind!]}</em>)}</span>}</div>
         <canvas ref={map} class="lantern_map" width={MINI_W} height={MINI_H} aria-label="지도" />
         <ul class="lantern_mats">{([['m_ore', '광석', gear.ore], ['m_wood', '나무', gear.wood], ['m_gel', '점액', gear.gel], ['m_crystal', '수정', gear.crystal]] as [string, string, number][]).map(([id, name, n]) => <li key={id} class={n ? '' : 'is_none'}><Icon id={id} size={32} /><span>{name}</span><b key={n}>{n}</b></li>)}</ul>
-        {building && <div class="lantern_builds" role="group" aria-label="지을 것">{BUILDS.map((b, n) => <button key={b.id} class={`${self.build === n ? 'is_on' : ''}${rich(b) ? '' : ' is_poor'}`} title={b.text} onClick={tap({ type: 'pick', n })}><kbd>{n + 1}</kbd><Icon id={b.id} size={40} /><b>{b.name}</b><small>{b.text}</small><span>{price(b).map(([k, icon]) => <em key={k} class={gear[k] >= b.cost[k]! ? '' : 'is_bad'}><Icon id={icon} size={20} />{b.cost[k]}</em>)}</span></button>)}</div>}
+        {building && <div class="lantern_builds" role="group" aria-label="지을 것"><p><kbd>1</kbd>~<kbd>6</kbd> 고르기 <kbd>V</kbd> 짓기 <kbd>B</kbd> 닫기</p>{BUILDS.map((b, n) => <button key={b.id} class={`${self.build === n ? 'is_on' : ''}${rich(b) ? '' : ' is_poor'}`} title={b.text} onClick={tap({ type: 'pick', n })}><kbd>{n + 1}</kbd><Icon id={b.id} size={40} /><b>{b.name}</b><small>{b.text}</small><span>{price(b).map(([k, icon]) => <em key={k} class={gear[k] >= b.cost[k]! ? '' : 'is_bad'}><Icon id={icon} size={20} />{b.cost[k]}</em>)}</span></button>)}</div>}
         <div class="lantern_core">
             <div class={`lantern_hp${rate < LOW_HP ? ' is_low' : rate < 0.6 ? ' is_mid' : ''}`} role="meter" aria-label="HP" aria-valuenow={me.hp} aria-valuemax={me.max}>
                 <em style={{ width: `${rate * 100}%` }} /><i style={{ width: `${rate * 100}%` }} />{me.shield > 0 && <u style={{ width: `${Math.min(100, me.shield / me.max * 100)}%` }} />}

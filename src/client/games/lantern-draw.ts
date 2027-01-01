@@ -30,7 +30,6 @@ const FLASH_S = 0.1, STOP_S = 0.05, DROP_S = 0.16;
 const STEPS: Record<theme, string[]> = { cave: ['#8d6a4c', '#6b4e38'], ice: ['#E8FAFF', '#9BE4FF'], fire: ['#FF8A2A', '#FFD34D'], poison: ['#8fb04a', '#5d7a34'], moss: ['#7ec46a', '#4c8a4a'], water: ['#9be4ff', '#3b8fb0'], ruin: ['#b3a68f', '#7d7264'] };
 const GRAVITY = 26;
 const SPECKS_MAX = 220;
-const SAY_STEP = 25;
 export const screen_setting = { shake: read_setting('hanpan_mine_shake', true) };
 export const set_shake = (on: boolean) => { screen_setting.shake = on; write_setting('hanpan_mine_shake', on); };
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -149,6 +148,7 @@ export class lantern_scene {
             }
             case 'combo': pop(`${COMBOS[e.k as combo].name}!${e.n ? ' 협공' : ''}`, '#FFD34D'); ring(2.4, e.k === 'crush' ? '#FFB03A' : '#9BE4FF', 0.45); this.shake = 0.25; break;
             case 'break': this.burst(e.x, e.y, 8, this.rock(e.x, e.y), { speed: 2.6 }); break;
+            case 'clank': this.burst(e.x, e.y, 3, ['#FFE9A8', '#FFB03A'], { speed: 3, up: 2 }); break;
             case 'dig': this.burst(e.x, e.y, 2, this.rock(e.x, e.y), { speed: 1.6, up: 3 }); break;
             case 'kill': this.burst(e.x, e.y, 14, ['#FFF8E7', '#FFD98A', '#C9C3B4'], { speed: 4.5, up: 5 }); ring(0.9, '#FFF8E7', 0.18); if (this.me && Math.hypot(e.x - this.me.x, e.y - this.me.y) < 4) { this.stop = Math.max(this.stop, STOP_S * 1.4); this.shake = Math.max(this.shake, 0.12); } break;
             case 'build': this.drops.push({ x: e.x, y: e.y, id: e.k!, age: -this.drops.length * 0.03, wall: e.k!.startsWith('wall') }); break;
@@ -355,17 +355,13 @@ export class lantern_scene {
             g.fillStyle = rate < 0.3 ? (Math.sin(now * 12) > 0 ? '#FFFFFF' : '#FF3B2F') : rate < 0.6 ? '#FFB03A' : '#5FD873'; g.fillRect(p.x - wide / 2, p.y + 10, Math.round(wide * rate), me ? 3 : 2);
             if (m.shield) { g.fillStyle = '#9BE4FF'; g.fillRect(p.x - wide / 2, p.y + 9, Math.min(wide, Math.round(wide * m.shield / 50)), 1); }
         }
-        for (const m of v.miners) if (!m.away && m.status !== 'dead' && !m.mood) this.bubble(g, v, m, px(this.bodies.get(m.id) ?? m), now);
+        for (const m of v.miners) if (!m.away && m.status !== 'dead') this.bubble(g, v, m, px(this.bodies.get(m.id) ?? m), now);
         g.font = '8px Galmuri7'; g.textAlign = 'center';
         for (const m of v.miners) {
             if (m.away || m.id === this.you) continue;
             const p = px(this.bodies.get(m.id) ?? m);
             this.label(g, m.name, p.x, p.y - 17, COLORS[m.color][0]);
         }
-        // 말은 이름보다 위에 그리고, 붙어 선 사람끼리 겹치면 위로 쌓는다. 가려진 말은 안 한 말과 같다
-        const said: number[][] = [];
-        for (const m of v.miners) if (!m.away && m.mood && m.status !== 'dead') this.face(g, m, px(this.bodies.get(m.id) ?? m), now, said);
-        g.textAlign = 'center';
         if (v.goal && !this.cut) this.goal(g, v.goal, px, now, w, h);
         if (this.hurt_at < 0.22) { g.fillStyle = `rgba(255,40,30,${0.32 * (1 - this.hurt_at / 0.22)})`; g.fillRect(0, 0, w, h); }
         for (const f of this.floats) { f.age += dt; const p = px(f), y = Math.round(p.y - 8 - f.age * 16); if (f.icon && has_sprite(f.icon)) g.drawImage(image(f.icon), p.x - 16, y - 9, 12, 12); this.label(g, f.text, p.x + (f.icon ? 4 : 0), y, f.color); }
@@ -554,23 +550,6 @@ export class lantern_scene {
         if (rate) { g.fillStyle = '#FFB03A'; g.fillRect(x, y + 16 - Math.round(rate * 16), wide, Math.round(rate * 16)); }
         if (icon) g.drawImage(image(icon), x + 1, y);
         if (text) { g.fillStyle = icon ? '#1B1410' : color; g.fillText(text, x + (icon ? 17 : 4), y + 11); }
-        g.textAlign = 'center';
-    }
-
-    /** 동료가 고른 표정과 말. 하는 일을 알리는 작은 말풍선보다 크고 통통 튄다 */
-    face(g: CanvasRenderingContext2D, m: lantern_view['miners'][number], p: body, now: number, said: number[][]) {
-        const w = SAYS.find((x) => x.id === m.mood);
-        if (!w) return;
-        g.font = '8px Galmuri7'; g.textAlign = 'left';
-        const wide = Math.ceil(g.measureText(w.text).width) + 30, x = Math.round(p.x - wide / 2), hop = Math.round(Math.abs(Math.sin(now * 6)) * 3), hot = !!w.loud && Math.sin(now * 14) > 0;
-        let top = Math.round(p.y - 46);
-        for (let hit = said[0]; hit; top = hit ? hit[2] - SAY_STEP : top) hit = said.find((b) => x - 4 < b[1] && b[0] < x + wide + 4 && Math.abs(b[2] - top) < SAY_STEP)!;
-        const stacked = top !== Math.round(p.y - 46);
-        said.push([x, x + wide, top]);
-        const y = top - hop;
-        g.fillStyle = hot ? '#FF5A3A' : '#1B1410'; g.fillRect(x - 2, y - 2, wide + 4, 24); if (!stacked) { g.fillRect(p.x - 3, y + 22, 7, 2); g.fillRect(p.x - 1, y + 24, 3, 2); }
-        g.fillStyle = '#F4E6CC'; g.fillRect(x, y, wide, 20); g.fillStyle = COLORS[m.color][0]; g.fillRect(x, y + 18, wide, 2);
-        g.drawImage(image(`f_${w.id}`), x + 3, y + 1); g.fillStyle = '#1B1410'; g.fillText(w.text, x + 23, y + 13);
         g.textAlign = 'center';
     }
 
