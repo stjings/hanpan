@@ -1,4 +1,5 @@
-import { DIRT, FLOOR, MAP_H, MAP_W, ORE, TICK_HZ, UNKNOWN, create_lantern, input_lantern, tick_lantern, tile_at, view_lantern, type lantern_view } from '../src/shared/lantern.ts';
+import { CRYSTAL, DIRT, FLOOR, MAP_H, MAP_W, ORE, TICK_HZ, UNKNOWN, WOOD, create_lantern, input_lantern, tick_lantern, tile_at, view_cooldowns, view_gear, view_lantern, type gear_view, type lantern_view } from '../src/shared/lantern.ts';
+import { def_of, upgrade_cost } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 
 /**
@@ -6,29 +7,58 @@ import { make_players, seeded } from './helpers.ts';
  * close: 앞사람을 따라 붙어 다닌다. 아니면 서로 기다리지 않는다. 단서가 같아서 이때도 길은 자주 겹친다.
  */
 const HINT: Record<string, [number, number]> = { 동쪽: [1, 0], 남동쪽: [1, 1], 남쪽: [0, 1], 남서쪽: [-1, 1], 서쪽: [-1, 0], 북서쪽: [-1, -1], 북쪽: [0, -1], 북동쪽: [1, -1] };
-
-type memory = Record<string, { x: number; y: number }> & { waited?: any };
+export type memory = Record<string, { x: number; y: number }> & { waited?: any; floor?: any };
 const WAIT_TICKS = 25;
+
+/** 움직임 말고 한 번씩 누르는 것들: 횃불, 물약, 스킬, 강화, 길 고르기 */
+export function bot_taps(v: lantern_view, gear: gear_view, cooldowns: number[], id: string): any[] {
+    const me = v.miners.find((m) => m.id === id)!, out: any[] = [];
+    if (v.phase === 'camp') {
+        const best = gear.bag.filter((g) => gear.sets[gear.set][def_of(g.id).slot] === g.uid).sort((a, b) => a.level - b.level)
+            .find((g) => g.level < 5 && gear.ore >= upgrade_cost(g).ore && gear.crystal >= upgrade_cost(g).crystal);
+        return [best ? { type: 'upgrade', uid: best.uid } : { type: 'vote', n: 0 }];
+    }
+    if (me.status !== 'ok') return out;
+    const near = v.mobs.filter((o) => o.awake && Math.hypot(o.x - me.x, o.y - me.y) < 2.6).length;
+    if (!me.safe && (gear.torches || gear.wood >= 2) && me.hp < me.max * 0.95) out.push({ type: 'torch' });
+    if (me.hp < me.max * 0.4 && (gear.potions || gear.gel >= 3)) out.push({ type: 'potion' });
+    if (near) cooldowns.forEach((c, n) => { if (!c) out.push({ type: 'skill', n }); });
+    for (const g of gear.bag) { const now = gear.bag.find((o) => o.uid === gear.sets[gear.set][def_of(g.id).slot]); if (now && g.rarity > now.rarity) out.push({ type: 'equip', uid: g.uid }); }
+    return out;
+}
 
 export function bot_keys(v: lantern_view, known: number[], id: string, close: boolean, plan: memory = {}) {
     const me = v.miners.find((m) => m.id === id)!;
     const stop = { type: 'keys', dx: 0, dy: 0, attack: false, use: false };
-    if (me.status !== 'ok') return stop;
+    if (me.status !== 'ok' || v.phase !== 'play') return stop;
+    if (plan.floor !== v.floor) { for (const k of Object.keys(plan)) delete plan[k]; plan.floor = v.floor; }
     const far = (p: { x: number; y: number }) => Math.hypot(p.x - me.x, p.y - me.y);
-    const mates = v.miners.filter((m) => m.id !== id && m.status === 'ok');
-    const fallen = v.miners.find((m) => m.status === 'down');
-    const foes = v.mobs.filter((o) => far(o) < 4).sort((a, b) => far(a) - far(b));
-    if (foes.length && far(foes[0]) < 1.7) return { ...stop, attack: true };
-    // 벽으로 막혀 못 오는 몬스터도 있으니 기다리는 데 한도를 둔다
+    const danger = v.zones.find((z) => far(z) < z.r + 0.3);
+    if (danger) {
+        // 막히지 않은 쪽 중 경고에서 가장 멀어지는 방향으로 피한다
+        const ways = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].filter(([x, y]) => known[tile_at(me.x + x, me.y + y)] === FLOOR);
+        ways.sort((a, b) => Math.hypot(me.x + b[0] - danger.x, me.y + b[1] - danger.y) - Math.hypot(me.x + a[0] - danger.x, me.y + a[1] - danger.y));
+        if (ways[0]) return { ...stop, dx: ways[0][0], dy: ways[0][1], attack: true };
+    }
+    const mates = v.miners.filter((m) => m.id !== id && m.status === 'ok' && !m.away);
+    const fallen = v.miners.find((m) => m.status === 'down' && !m.away);
+    const foes = v.mobs.filter((o) => far(o) < (o.kind === 'imp' ? 7 : 4.5)).sort((a, b) => far(a) - far(b));
+    const reach = me.look.includes('w_bow') ? 5 : 1.7;
+    if (foes.length && far(foes[0]) < reach) return { ...stop, attack: true };
     plan.waited ??= {};
     if (!foes.length) plan.waited[id] = 0;
-    else if (foes[0].awake && (plan.waited[id] = (plan.waited[id] ?? 0) + 1) < WAIT_TICKS) return stop;
+    // 벽으로 막혀 못 오는 몬스터도 있으니 기다리는 데 한도를 둔다. 멀리서 쏘는 놈은 기다리면 손해라 다가간다
+    else if (foes[0].awake && !['imp', 'boss_slime', 'boss_furnace'].includes(foes[0].kind) && (plan.waited[id] = (plan.waited[id] ?? 0) + 1) < WAIT_TICKS) return stop;
+    const boss = v.mobs.find((o) => o.kind.startsWith('boss_')), chest = v.chests.find((c) => !c.open);
     let goal: { x: number; y: number };
     if (fallen) { if (far(fallen) < 1.5) return { ...stop, use: true }; goal = fallen; }
-    else if (me.hp < 45 && me.safe && !me.merged) return stop;
-    else if (v.hearth && far(v.hearth) < 1.5) return { ...stop, use: true };
+    else if (me.hp < me.max * 0.45 && me.safe && !me.merged && v.theme !== 'fire') return stop;
+    else if (chest) { if (far(chest) < 1.5) return { ...stop, use: true }; goal = chest; }
+    else if (!v.guarded && v.hearth && far(v.hearth) < 1.5) return { ...stop, use: true };
     else if (close && mates[0] && me.id > mates[0].id) { if (far(mates[0]) < 1.6) return { ...stop, use: true }; goal = mates[0]; }
     else if (close && mates.some((m) => far(m) > 3)) return stop;
+    else if (boss) goal = boss;
+    else if (foes[0]?.kind === 'imp') goal = foes[0];
     else if (v.hearth) goal = v.hearth;
     else {
         // 목표가 몸을 따라 움직이면 두 길 사이에서 떨기만 한다. 닿을 때까지 그대로 둔다
@@ -42,7 +72,7 @@ export function bot_keys(v: lantern_view, known: number[], id: string, close: bo
 function route(known: number[], me: { x: number; y: number }, goal: { x: number; y: number }) {
     const from = tile_at(me.x, me.y), h = known.length / MAP_W;
     const to = Math.min(h - 2, Math.max(1, Math.floor(goal.y))) * MAP_W + Math.min(MAP_W - 2, Math.max(1, Math.floor(goal.x)));
-    const price = (i: number) => (known[i] === FLOOR ? 1 : known[i] === DIRT ? 5 : known[i] === ORE ? 6 : known[i] === UNKNOWN ? 3 : Infinity);
+    const price = (i: number) => (known[i] === FLOOR ? 1 : known[i] === DIRT ? 5 : known[i] === ORE ? 6 : known[i] === WOOD ? 4 : known[i] === CRYSTAL ? 8 : known[i] === UNKNOWN ? 3 : Infinity);
     const cost = known.map(() => Infinity);
     // 값이 작은 정수라서 비용별 통에 담으면 정렬 없이 가장 싼 칸부터 꺼낼 수 있다
     const bins: number[][] = [[to]];
@@ -60,20 +90,25 @@ function route(known: number[], me: { x: number; y: number }, goal: { x: number;
     // 옆으로 갈 때는 먼저 줄을 맞춰야 모서리에 걸리지 않는다
     const off = side ? y : x;
     if (Math.abs(off) > 0.25) return side ? { dx: 0, dy: Math.sign(off) } : { dx: Math.sign(off), dy: 0 };
-    return { dx: side ? Math.sign(x) : 0, dy: side ? 0 : Math.sign(y), attack: known[next] === DIRT || known[next] === ORE };
+    return { dx: side ? Math.sign(x) : 0, dy: side ? 0 : Math.sign(y), attack: known[next] !== FLOOR && known[next] !== UNKNOWN };
 }
 
-export function play_lantern(n: number, seed: number, close = true, limit = 240) {
-    const ctx = { now: 0, rng: seeded(seed), scale: 1 };
-    const s = create_lantern(make_players(n), ctx);
-    const plan: memory = {};
-    while (s.phase === 'play' && s.time < limit) {
+export interface run_result { s: ReturnType<typeof create_lantern>; floors: { time: number; boss: boolean }[]; deaths: string }
+/** 전멸하거나 정한 층까지 내려간다 */
+export function play_lantern(n: number, seed: number, close = true, o: { last?: number; first?: number; limit?: number } = {}): run_result {
+    const ctx = { now: 0, rng: seeded(seed), scale: 1 }, last = o.last ?? 1, limit = o.limit ?? 240;
+    const s = create_lantern(make_players(n), ctx, o.first);
+    const plan: memory = {}, floors: run_result['floors'] = [];
+    let floor = s.floor;
+    for (let t = 0; s.phase !== 'dead' && s.time < limit; t++) {
+        if (s.phase === 'camp' && floor === s.floor) { floors.push({ time: s.time, boss: s.boss }); floor++; if (s.floor >= last) break; }
         for (const m of s.miners) {
-            input_lantern(s, m.id, bot_keys(view_lantern(s, m.id), s.known, m.id, close, plan));
-            if (!m.safe && m.dark > 1.5) input_lantern(s, m.id, { type: 'torch' });
+            const v = view_lantern(s, m.id);
+            input_lantern(s, m.id, bot_keys(v, s.known, m.id, close, plan), ctx);
+            if (t % 3 === 0) for (const a of bot_taps(v, view_gear(s, m.id)!, view_cooldowns(s, m.id), m.id)) input_lantern(s, m.id, a, ctx);
         }
-        s.events = []; s.changed = [];
-        tick_lantern(s, 1 / TICK_HZ);
+        s.events = []; s.changed = []; s.learned = [];
+        tick_lantern(s, 1 / TICK_HZ, ctx);
     }
-    return s;
+    return { s, floors, deaths: s.phase === 'dead' ? `${s.floor}층 ${s.theme}${s.boss ? ' 보스' : ''}` : s.phase === 'play' ? `멈춤 ${s.floor}층` : '' };
 }

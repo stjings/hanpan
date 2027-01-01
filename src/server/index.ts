@@ -1,8 +1,9 @@
 import { CODE_LETTERS, CODE_RE } from '../shared/protocol.ts';
 export { room } from './room.ts';
 export { lantern_room } from './lantern_room.ts';
+export { lantern_book } from './lantern_book.ts';
 
-export interface env_vars { ROOM: DurableObjectNamespace<import('./room.ts').room>; LANTERN: DurableObjectNamespace<import('./lantern_room.ts').lantern_room>; ASSETS: Fetcher; TIME_SCALE: string }
+export interface env_vars { ROOM: DurableObjectNamespace<import('./room.ts').room>; LANTERN: DurableObjectNamespace<import('./lantern_room.ts').lantern_room>; BOOK: DurableObjectNamespace<import('./lantern_book.ts').lantern_book>; ASSETS: Fetcher; TIME_SCALE: string; DEV?: string }
 
 const new_code = () => [...crypto.getRandomValues(new Uint8Array(5))].map((n) => CODE_LETTERS[n % CODE_LETTERS.length]).join('');
 

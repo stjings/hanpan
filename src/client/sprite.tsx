@@ -1,7 +1,9 @@
 import art from './sprites.json';
 import { CLAUDE_ART } from './claude-art.ts';
+import lantern_art from './lantern-art.json';
 
-const SPRITES: Record<string, string[]> = { ...art.sprites, ...CLAUDE_ART };
+const SPRITES: Record<string, string[]> = { ...art.sprites, ...CLAUDE_ART, ...lantern_art };
+export const has_sprite = (id: string) => !!SPRITES[id];
 const PALETTE = art.palette as Record<string, string>;
 export const COLORS = [['#D9432F', '#93261C'], ['#2F78C4', '#1D4B80'], ['#3C9A5F', '#22633B'], ['#8A55B8', '#57317A'], ['#E58A1F', '#9C5610'], ['#D65C93', '#93365F']];
 const cache = new Map<string, string>();
@@ -19,6 +21,37 @@ export function draw(id: string, color = 0): string {
         g.fillStyle = ch === 'A' ? COLORS[color][0] : ch === 'B' ? COLORS[color][1] : PALETTE[ch] ?? '#f0f';
         g.fillRect(x, y, 1, 1);
     }));
+    const url = c.toDataURL();
+    cache.set(key, url);
+    return url;
+}
+
+/** 옷은 몸 색을, 신발은 발 색을 바꾸고 모자는 머리 위에 덧그린다. 장비마다 사람을 새로 그리지 않아도 된다 */
+const SUITS: Record<string, [string, string]> = { s_leather: ['#A86B3C', '#6B3F20'], s_fur: ['#E8F0F5', '#8FB4CC'], s_flame: ['#F08A24', '#B8B4AC'], s_rubber: ['#58B368', '#2A6B45'], s_plate: ['#C9CED6', '#7D8590'] };
+const SHOES: Record<string, string> = { b_boots: '#8A5A2B', b_spike: '#7FD0F0', b_lava: '#F0601E', b_feather: '#FFF8E7' };
+/** 머리 위 4줄부터 시작하는 덧그림 */
+const HATS: Record<string, string[]> = {
+    h_helmet: ['................', '................', '......kkkk......', '....kkywykkk....', '...kyykwkyyYk...', '..kyyykkkyyyYk..', '..kyyyyyyyyyYk..', '.kYYYYYYYYYYYYk.', '..kkkkkkkkkkkk..'],
+    h_fur: ['................', '................', '.....kkkkkk.....', '...kknnnnnNkk...', '..knnnnnnnnNNk..', '..kwwwwwwwwlllk.', '.kwwwwwwwwwwllk.', '.knNkkkkkkkknNk.', '.knNk......knNk.', '.knNk......knNk.', '..kk........kk..'],
+    h_mush: ['.....kkkkkk.....', '...kkrrwrrrkk...', '..krwrrrrrrwRk..', '.krrrrrwwrrrRRk.', '.krwwrrwwrrrwRk.', 'krrwwrrrrrrrrRRk', 'kRRRRRRRRRRRRRRk', '.kkkkkkkkkkkkkk.'],
+    h_horn: ['.k............k.', 'kwk..........kwk', 'kwlk..kkkk..kwlk', 'kwllkkllggkkwllk', '.kwlklllgggklgk.', '..kkllllggggkk..', '..klllllgggggk..', '..kgYYYYYYYYgk..', '..kkkkkkkkkkkk..'],
+    h_crown: ['................', '..k...kk...k....', '.kyk.kyyk.kyk...', '.kyykyyyykyyk...', '.kyyyyryyyyYk...', '.keyyyyyyyeYk...', '.keeYYYYeeeYk...', '..kekkkkekkk....', '...k....k.......'].map((r) => `.${r.slice(0, 15)}`),
+};
+export const HERO_H = 20;
+export function draw_hero(look: string[], color: number): string {
+    const key = `hero:${color}:${look.filter((id) => 'hsb'.includes(id[0])).join()}`;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const c = document.createElement('canvas'), g = c.getContext('2d')!;
+    c.width = 16; c.height = HERO_H;
+    const suit = SUITS[look.find((id) => SUITS[id]) ?? ''] ?? COLORS[color], shoes = SHOES[look.find((id) => SHOES[id]) ?? ''] ?? PALETTE.d;
+    const paint = (rows: string[], top: number) => rows.forEach((row, y) => [...row].forEach((ch, x) => {
+        if (ch === '.') return;
+        g.fillStyle = ch === 'A' ? suit[0] : ch === 'B' ? suit[1] : ch === 'd' ? shoes : PALETTE[ch] ?? '#f0f';
+        g.fillRect(x, top + y, 1, 1);
+    }));
+    paint(SPRITES.hero, HERO_H - 16);
+    paint(HATS[look.find((id) => HATS[id]) ?? ''] ?? [], 0);
     const url = c.toDataURL();
     cache.set(key, url);
     return url;

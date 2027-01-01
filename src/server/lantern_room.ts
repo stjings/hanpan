@@ -1,14 +1,19 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { env_vars } from './index.ts';
+import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
-import { LANTERN_SEATS, TICK_HZ, add_miner, create_lantern, input_lantern, tick_lantern, view_lantern, type lantern_state } from '../shared/lantern.ts';
+import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, input_lantern, tick_lantern, view_cooldowns, view_gear, view_lantern, type lantern_state } from '../shared/lantern.ts';
 
-interface person { id: string; token: string; name: string; color: number }
+interface person { id: string; token: string; who: string; name: string; color: number; page: page }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number }
+/** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
+const STATE_VERSION = 2;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
+/** 내려가던 중이면 한 달 동안 이어 할 수 있다 */
+const RUN_MS = 30 * 24 * 60 * 60 * 1000;
 const SAVE_MS = 10 * 1000;
 /** 키를 누르고 뗄 때마다 오므로 단계별 게임보다 넉넉하게 받는다 */
 const BURST = 200;
@@ -21,12 +26,17 @@ const MSG_MAX = 300;
  */
 export class lantern_room extends DurableObject<env_vars> {
     data: room_data | null = null;
+    /** 사람마다 마지막으로 보낸 가방의 판 번호 */
+    sent = new Map<WebSocket, number>();
     timer: ReturnType<typeof setInterval> | null = null;
     saved_at = 0;
 
     constructor(ctx: DurableObjectState, env: env_vars) {
         super(ctx, env);
-        ctx.blockConcurrencyWhile(async () => { this.data = (await ctx.storage.get<room_data>('room')) ?? null; });
+        ctx.blockConcurrencyWhile(async () => {
+            this.data = (await ctx.storage.get<room_data>('room')) ?? null;
+            if (this.data && (await ctx.storage.get<number>('version')) !== STATE_VERSION) { this.data.state = null; this.data.people = []; this.data.host = ''; }
+        });
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     }
 
@@ -61,8 +71,10 @@ export class lantern_room extends DurableObject<env_vars> {
         if (!me) return;
         // 서버가 꺼졌다 켜지면 타이머만 사라진다. 메시지가 왔을 때 다시 돌린다
         this.run();
-        if (m.t === 'act' && d.state) input_lantern(d.state, me.id, m.a);
-        else if (m.t === 'start' && d.host === me.id && d.state?.phase !== 'play') await this.start();
+        if (m.t === 'act' && d.state) {
+            const text = input_lantern(d.state, me.id, m.a, this.game_ctx());
+            if (text) this.send(ws, { t: 'error', text });
+        } else if (m.t === 'start' && d.host === me.id && !this.going()) await this.start(Number(m.floor));
     }
 
     async webSocketClose(ws: WebSocket) { await this.left(ws); }
@@ -79,6 +91,8 @@ export class lantern_room extends DurableObject<env_vars> {
 
     // ---- 내부 ----
 
+    going() { const p = this.data?.state?.phase; return p === 'play' || p === 'camp'; }
+    book() { return this.env.BOOK.get(this.env.BOOK.idFromName('book')); }
     scale() { return Number(this.env.TIME_SCALE) || 1; }
     game_ctx(): game_ctx { return { now: Date.now(), rng: Math.random, scale: this.scale() }; }
 
@@ -87,18 +101,22 @@ export class lantern_room extends DurableObject<env_vars> {
             .map((w) => (w.deserializeAttachment() as tag | null)?.id).filter(Boolean) as string[]);
     }
 
-    async start() {
+    async start(floor: number) {
         const d = this.data!;
         const on = this.online();
         d.people = d.people.filter((p) => on.has(p.id));
-        d.state = create_lantern(d.people.map(({ id, name, color }) => ({ id, name, color, bot: false })), this.game_ctx());
+        // 깊은 층부터 시작하는 것은 개발할 때만 된다. 공개 서버에는 DEV 가 없다
+        const first = this.env.DEV === '1' && floor > 1 && floor < 100 ? Math.floor(floor) : 1;
+        d.state = create_lantern(d.people.map(({ id, name, color, page }) => ({ id, name, color, bot: false, found: page.found, bank: page.bank })), this.game_ctx(), first);
+        for (const p of d.people) { p.page.bank = 0; this.ctx.waitUntil(this.book().settle(p.who, 0, 0)); }
+        this.keep_learned();
         this.send_room();
         this.run();
         await this.save();
     }
 
     run() {
-        if (this.timer || this.data?.state?.phase !== 'play' || !this.online().size) return;
+        if (this.timer || !this.going() || !this.online().size) return;
         this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ);
     }
 
@@ -108,12 +126,51 @@ export class lantern_room extends DurableObject<env_vars> {
         const s = this.data?.state;
         if (!s) return this.stop();
         s.events = []; s.changed = [];
+        const { phase, floor } = s;
         // 시험용 배속에서는 한 걸음을 크게 하지 않고 여러 번 걷는다. 크게 걸으면 벽을 뚫는다
-        for (let i = Math.max(1, Math.round(1 / this.scale())); i > 0 && s.phase === 'play'; i--) tick_lantern(s, 1 / TICK_HZ);
-        const tiles = s.changed.map((i) => [i, s.known[i]]);
-        this.each((ws, you) => this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles }));
-        if (s.phase !== 'play') { this.stop(); this.ctx.waitUntil(this.save()); }
-        else if (Date.now() - this.saved_at > SAVE_MS) this.ctx.waitUntil(this.save());
+        for (let i = Math.max(1, Math.round(1 / this.scale())); i > 0 && s.phase === phase && s.floor === floor; i--) tick_lantern(s, 1 / TICK_HZ, this.game_ctx());
+        this.keep_learned();
+        if (s.phase !== phase || s.floor !== floor) {
+            if (s.phase !== 'play') this.settle();
+            this.ctx.waitUntil(this.save());
+        } else if (Date.now() - this.saved_at > SAVE_MS) this.ctx.waitUntil(this.save());
+        // 새 층은 지도가 통째로 바뀌므로 바뀐 칸 대신 전부 다시 보낸다
+        if (s.floor !== floor) this.send_room();
+        else {
+            const tiles = s.changed.map((i) => [i, s.known[i]]);
+            this.each((ws, you) => { this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles, cooldowns: view_cooldowns(s, you) }); this.send_gear(ws, you); });
+        }
+        if (s.phase === 'dead') this.stop();
+    }
+
+    keep_learned() {
+        const d = this.data!;
+        for (const { player, item } of d.state?.learned ?? []) {
+            const p = d.people.find((x) => x.id === player);
+            if (!p || p.page.found.includes(item)) continue;
+            p.page.found.push(item);
+            this.ctx.waitUntil(this.book().learn(p.who, item));
+        }
+        if (d.state) d.state.learned = [];
+    }
+
+    settle() {
+        const d = this.data!, s = d.state!;
+        const cleared = s.phase === 'dead' ? s.floor - 1 : s.floor;
+        for (const p of d.people) {
+            const m = s.miners.find((x) => x.id === p.id);
+            if (!m) continue;
+            p.page.best = Math.max(p.page.best, cleared);
+            if (s.phase === 'dead') p.page.bank = bank_of(m);
+            this.ctx.waitUntil(this.book().settle(p.who, cleared, s.phase === 'dead' ? p.page.bank : null));
+        }
+    }
+
+    send_gear(ws: WebSocket, you: string) {
+        const s = this.data!.state, rev = s?.miners.find((m) => m.id === you)?.rev;
+        if (!s || rev === undefined || this.sent.get(ws) === rev) return;
+        this.sent.set(ws, rev);
+        this.send(ws, { t: 'gear', gear: view_gear(s, you) });
     }
 
     free_color() { return [0, 1, 2, 3].find((c) => !this.data!.people.some((p) => p.color === c)) ?? 0; }
@@ -123,16 +180,20 @@ export class lantern_room extends DurableObject<env_vars> {
         const token = String(m.token ?? '');
         const name = String(m.name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
         if (!/^[\w-]{16,64}$/.test(token) || !name) return;
+        const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+        const who = [...new Uint8Array(hash)].map((n) => n.toString(16).padStart(2, '0')).join('');
+        // 책에서 읽는 동안 같은 사람이 두 번 들어올 수 있어, 자리 확인은 반드시 다 읽은 뒤에 한다
+        const page = await this.book().read(who);
         const on = this.online(ws);
-        const playing = d.state?.phase === 'play';
+        const playing = this.going();
         let me = d.people.find((p) => p.token === token);
         if (!me) {
             if (!playing && d.people.length >= LANTERN_SEATS) d.people = d.people.filter((p) => on.has(p.id));
             if (d.people.length >= LANTERN_SEATS) { this.send(ws, { t: 'full' }); ws.close(4003, 'full'); return; }
-            me = { id: `p${d.seq++}`, token, name, color: this.free_color() };
+            me = { id: `p${d.seq++}`, token, who, name, color: this.free_color(), page };
             d.people.push(me);
-            if (playing) add_miner(d.state!, { id: me.id, name, color: me.color, bot: false });
-        }
+            if (playing) { add_miner(d.state!, { id: me.id, name, color: me.color, bot: false, found: page.found }); this.keep_learned(); }
+        } else if (!playing) me.page = page;
         ws.serializeAttachment({ ...tag, id: me.id });
         if (!d.host || !on.has(d.host)) d.host = me.id;
         this.mark_away();
@@ -147,6 +208,7 @@ export class lantern_room extends DurableObject<env_vars> {
         const on = this.online(ws);
         if (!d || !id || on.has(id)) return;
         if (d.host === id) d.host = d.people.find((p) => on.has(p.id))?.id ?? d.host;
+        this.sent.delete(ws);
         this.mark_away(ws);
         if (!on.size) this.stop();
         this.send_room(ws);
@@ -174,18 +236,19 @@ export class lantern_room extends DurableObject<env_vars> {
     send_room(except?: WebSocket) {
         const d = this.data!, s = d.state;
         const on = this.online(except);
-        const members = d.people.map(({ id, name, color }) => ({ id, name, color, online: on.has(id) }));
-        this.each((ws, you) => this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.join('') : null, view: s ? view_lantern(s, you) : null }), except);
+        const members = d.people.map(({ id, name, color, page }) => ({ id, name, color, online: on.has(id), best: page.best, found: page.found.length }));
+        this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.join('') : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1' }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
     }
 
     async save() {
         const d = this.data;
         if (!d) return;
         this.saved_at = Date.now();
-        d.expire_at = this.saved_at + IDLE_MS;
+        d.expire_at = this.saved_at + (this.going() ? RUN_MS : IDLE_MS);
         // path 는 금방 다시 만들 수 있고 Infinity 가 많아 저장할 값어치가 없다
+        await this.ctx.storage.put('version', STATE_VERSION);
         await this.ctx.storage.put('room', { ...d, state: d.state && { ...d.state, path: [], path_at: 0, events: [], changed: [] } });
-        const busy = d.state?.phase === 'play' && this.online().size > 0;
+        const busy = this.going() && this.online().size > 0;
         await this.ctx.storage.setAlarm(busy ? this.saved_at + SAVE_MS * 3 : d.expire_at);
     }
 }
