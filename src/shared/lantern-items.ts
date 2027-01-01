@@ -4,7 +4,7 @@ import type { rng } from './types.ts';
 export type stat = 'attack' | 'dig' | 'swing' | 'hp' | 'speed' | 'light' | 'armor' | 'cool' | 'fire' | 'ice' | 'poison' | 'luck' | 'mana' | 'stamina';
 export type element = 'none' | 'fire' | 'ice' | 'poison';
 export type slot = 'weapon' | 'tool' | 'relic' | 'hat' | 'suit' | 'shoes';
-export type skill_kind = 'nova' | 'dash' | 'bolt' | 'frost' | 'bomb' | 'drill' | 'flare' | 'turret' | 'heal' | 'shield' | 'reveal';
+export type skill_kind = 'nova' | 'dash' | 'bolt' | 'frost' | 'bomb' | 'drill' | 'flare' | 'turret' | 'heal' | 'shield' | 'reveal' | 'seek' | 'burst' | 'bore';
 export type stats = Record<stat, number>;
 export interface item_def {
     id: string; name: string; line: string; slot: slot; element: element;
@@ -49,6 +49,7 @@ const SKILLS: Record<string, skill_kind> = {
     t_bomb: 'bomb', t_drill: 'drill', t_flare: 'flare', t_turret: 'turret', t_hook: 'dash',
     r_firefly: 'heal', r_heart: 'nova', r_horn: 'shield', r_moon: 'frost', r_compass: 'reveal',
     w_wand: 'bolt', w_disc: 'nova', w_lance: 'bolt', w_spear: 'bolt', w_axe: 'nova', t_lens: 'reveal', t_bell: 'frost', r_owl: 'flare', r_leech: 'heal', w_mole: 'nova', w_star: 'bolt', r_hour: 'frost', r_phoenix: 'heal',
+    w_wide: 'nova', w_cross: 'nova', t_burst: 'burst', t_bore: 'bore', t_seek: 'seek',
 };
 const SLOT_OF: Record<string, slot> = { w: 'weapon', t: 'tool', r: 'relic', h: 'hat', s: 'suit', b: 'shoes' };
 export const ITEMS: item_def[] = (data.items as any[]).map((d) => ({ ...d, slot: SLOT_OF[d.id[0]], skill: d.skill && { ...d.skill, kind: SKILLS[d.id] } }));

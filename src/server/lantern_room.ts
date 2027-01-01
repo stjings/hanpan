@@ -4,14 +4,14 @@ import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
 import { KITS } from '../shared/lantern-items.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
-import { LANTERN_SEATS, NONE, TICK_HZ, UNKNOWN, add_miner, bank_of, create_lantern, end_lantern, grid, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
+import { LANTERN_SEATS, NONE, TICK_HZ, UNKNOWN, add_miner, bank_of, create_lantern, end_lantern, gear_found, grid, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
 
 interface person { id: string; token: string; who: string; name: string; color: number; page: page; kit: number }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number;
     /** 명예의 전당에서 이 판을 가리키는 번호와 지금 순위 */
     run?: string; rank?: hall_rank | null }
 /** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
-const STATE_VERSION = 7;
+const STATE_VERSION = 8;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
@@ -268,7 +268,7 @@ export class lantern_room extends DurableObject<env_vars> {
     send_room(except?: WebSocket) {
         const d = this.data!, s = d.state;
         const on = this.online(except);
-        const members = d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, online: on.has(id), best: page.best, found: page.found.length }));
+        const members = d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, online: on.has(id), best: page.best, found: gear_found(page.found).length }));
         this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.pack() : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
         this.sent_all();
     }

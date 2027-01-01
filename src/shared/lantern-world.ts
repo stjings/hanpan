@@ -6,8 +6,8 @@ export const MAP_W = 1024 * ROOM;
 export const HALF = MAP_W / 2;
 /** 방 하나의 높이가 곧 한 층이다 */
 export const BAND_H = ROOM;
-export const FLOOR = 0, DIRT = 1, ORE = 2, BEDROCK = 3, WOOD = 4, CRYSTAL = 5, GLOOM = 6, ODD = 7, FOSSIL = 8, UNKNOWN = 9, ROOT = 10, NEST = 11, LAMP = 12, SEAL = 13, /** 아직 정해지지 않은 곳 */ NONE = 14;
-export const DIG_HITS: Record<number, number> = { [DIRT]: 3, [ORE]: 5, [WOOD]: 2, [CRYSTAL]: 7, [GLOOM]: 6, [ODD]: 4, [FOSSIL]: 6, [ROOT]: 2, [NEST]: 3, [LAMP]: 4 };
+export const FLOOR = 0, DIRT = 1, ORE = 2, BEDROCK = 3, WOOD = 4, CRYSTAL = 5, GLOOM = 6, ODD = 7, FOSSIL = 8, UNKNOWN = 9, ROOT = 10, NEST = 11, LAMP = 12, SEAL = 13, /** 아직 정해지지 않은 곳 */ NONE = 14, /** 사람이 쌓은 벽 1단계. 16과 17이 2, 3단계다 */ WALL_1 = 15;
+export const DIG_HITS: Record<number, number> = { [DIRT]: 2, [ORE]: 4, [WOOD]: 2, [CRYSTAL]: 7, [GLOOM]: 6, [ODD]: 4, [FOSSIL]: 6, [ROOT]: 2, [NEST]: 3, [LAMP]: 4, [WALL_1]: 3, [WALL_1 + 1]: 5, [WALL_1 + 2]: 7 };
 /** 방 번호. 칸 번호에서 바로 나온다 */
 export const room_of = (i: number) => (i >>> 18) * 1024 + ((i >>> 4) & 1023);
 export const room_at = (p: point) => Math.floor(p.y / ROOM) * 1024 + Math.floor(p.x / ROOM);

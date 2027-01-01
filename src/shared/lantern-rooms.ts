@@ -5,9 +5,9 @@ import type { rng } from './types.ts';
 
 export type theme = 'cave' | 'ice' | 'fire' | 'poison' | 'moss' | 'water' | 'ruin';
 /** 열기 전에 벽 너머로 새어 나오는 낌새. 무엇이 있는지까지는 몰라도 더 팔지 돌아갈지는 고를 수 있다 */
-export type sign = 'boss' | 'nest' | 'hoard' | 'calm' | 'none';
-export type room_kind = 'camp' | 'cavern' | 'burrow' | 'maze' | 'hall' | 'ruins' | 'nest' | 'hoard' | 'hush' | 'vein' | 'garden' | 'shelter' | 'shaft' | 'gauntlet' | 'vault' | 'lair' | 'great';
-export const KIND_NAMES: Record<room_kind, string> = { camp: '시작 쉼터', cavern: '동굴', burrow: '좁은 굴', maze: '미로', hall: '기둥 홀', ruins: '무너진 집', nest: '몬스터 둥지', hoard: '보물방', hush: '텅 빈 곳', vein: '광맥', garden: '꽃밭', shelter: '작은 쉼터', shaft: '수직굴', gauntlet: '함정 길', vault: '봉인된 방', lair: '보스의 방', great: '큰 화로' };
+export type sign = 'boss' | 'nest' | 'hoard' | 'calm' | 'fort' | 'none';
+export type room_kind = 'camp' | 'cavern' | 'burrow' | 'maze' | 'hall' | 'ruins' | 'nest' | 'hoard' | 'hush' | 'vein' | 'garden' | 'shelter' | 'shaft' | 'gauntlet' | 'vault' | 'lair' | 'great' | 'rock' | 'track' | 'fort' | 'den';
+export const KIND_NAMES: Record<room_kind, string> = { camp: '시작 쉼터', cavern: '동굴', burrow: '좁은 굴', maze: '미로', hall: '기둥 홀', ruins: '무너진 집', nest: '몬스터 둥지', hoard: '보물방', hush: '텅 빈 곳', vein: '광맥', garden: '꽃밭', shelter: '작은 쉼터', shaft: '수직굴', gauntlet: '함정 길', vault: '봉인된 방', lair: '보스의 방', great: '큰 화로', rock: '꽉 막힌 땅', track: '수레 굴', fort: '접수할 방', den: '몬스터 소굴' };
 
 /**
  * weight 기본 가중치, down 아래로 팔 때와 side 옆으로 팔 때의 배수, mobs 몬스터 수의 배수, loot 길가 물건의 최대 개수.
@@ -15,22 +15,28 @@ export const KIND_NAMES: Record<room_kind, string> = { camp: '시작 쉼터', ca
  */
 export const KINDS: Record<room_kind, { weight: number; down: number; side: number; mobs: number; loot: number; sign: sign }> = {
     camp: { weight: 0, down: 1, side: 1, mobs: 0, loot: 0, sign: 'none' },
-    cavern: { weight: 24, down: 1, side: 1, mobs: 1, loot: 6, sign: 'none' },
-    burrow: { weight: 12, down: 1, side: 1, mobs: 0.8, loot: 4, sign: 'none' },
-    maze: { weight: 8, down: 1, side: 1, mobs: 0.9, loot: 6, sign: 'none' },
-    hall: { weight: 10, down: 1.2, side: 0.9, mobs: 1.2, loot: 4, sign: 'none' },
-    ruins: { weight: 10, down: 0.9, side: 1.1, mobs: 1, loot: 9, sign: 'none' },
-    nest: { weight: 8, down: 1.6, side: 0.6, mobs: 2.3, loot: 3, sign: 'nest' },
+    cavern: { weight: 14, down: 1, side: 1, mobs: 1, loot: 6, sign: 'none' },
+    burrow: { weight: 16, down: 1, side: 1, mobs: 0.8, loot: 4, sign: 'none' },
+    maze: { weight: 6, down: 1, side: 1, mobs: 0.9, loot: 6, sign: 'none' },
+    hall: { weight: 5, down: 1.2, side: 0.9, mobs: 1.2, loot: 4, sign: 'none' },
+    ruins: { weight: 7, down: 0.9, side: 1.1, mobs: 1, loot: 9, sign: 'none' },
+    nest: { weight: 7, down: 1.6, side: 0.6, mobs: 2.3, loot: 3, sign: 'nest' },
     hoard: { weight: 4, down: 1.1, side: 1.1, mobs: 0.7, loot: 4, sign: 'hoard' },
-    hush: { weight: 7, down: 1, side: 1, mobs: 0, loot: 1, sign: 'none' },
-    vein: { weight: 9, down: 0.6, side: 1.6, mobs: 0.5, loot: 2, sign: 'none' },
-    garden: { weight: 6, down: 0.6, side: 1.5, mobs: 0.2, loot: 9, sign: 'calm' },
-    shelter: { weight: 7, down: 0.9, side: 1.2, mobs: 0.5, loot: 2, sign: 'calm' },
+    hush: { weight: 4, down: 1, side: 1, mobs: 0, loot: 1, sign: 'none' },
+    vein: { weight: 10, down: 0.6, side: 1.6, mobs: 0.5, loot: 2, sign: 'none' },
+    garden: { weight: 4, down: 0.6, side: 1.5, mobs: 0.2, loot: 9, sign: 'calm' },
+    shelter: { weight: 8, down: 0.9, side: 1.2, mobs: 0.5, loot: 2, sign: 'calm' },
     shaft: { weight: 2.5, down: 1.4, side: 0.8, mobs: 0.6, loot: 1, sign: 'none' },
     gauntlet: { weight: 5, down: 1.2, side: 0.9, mobs: 0.6, loot: 2, sign: 'none' },
     vault: { weight: 4, down: 0.8, side: 1.2, mobs: 0.6, loot: 2, sign: 'hoard' },
     lair: { weight: 1.4, down: 1.6, side: 0.8, mobs: 0.3, loot: 1, sign: 'boss' },
     great: { weight: 0, down: 1, side: 1, mobs: 0.5, loot: 2, sign: 'none' },
+    // 파 들어가는 맛은 막혀 있어야 난다. 가장 흔한 방을 꽉 막힌 땅으로 둔다
+    rock: { weight: 46, down: 1, side: 1, mobs: 0.5, loot: 2, sign: 'none' },
+    track: { weight: 6, down: 0.6, side: 1.6, mobs: 0.6, loot: 2, sign: 'none' },
+    fort: { weight: 3.5, down: 0.8, side: 1.3, mobs: 0.3, loot: 0, sign: 'fort' },
+    /** 벽 속 스위치를 눌러야만 나온다 */
+    den: { weight: 0, down: 1, side: 1, mobs: 3.2, loot: 5, sign: 'nest' },
 };
 
 /** 테마마다 잘 놓이는 것의 비율 */
@@ -40,8 +46,8 @@ const WARES: Record<theme, Partial<Record<find_kind, number>>> = {
     moss: { mush: 7, bloom: 4, barrel: 2, junk: 1, pot: 1 }, water: { barrel: 4, crate: 4, junk: 3, mush: 2, bloom: 2, pot: 1 }, ruin: { pot: 5, crate: 4, barrel: 3, junk: 4, keg: 1, bloom: 1 },
 };
 export interface room_wish { kind: room_kind; theme: theme; floor: number; /** 물건과 보물이 얼마나 후한가 */ bounty: number; /** 방에서 몬스터를 둘 만한 곳은 밖에서 고른다 */ x: number; y: number }
-export interface room_plan { hearth: point | null; chests: point[]; finds: find[]; traps: trap[]; vault: { seals: number[]; plates: point[] } | null; /** 몬스터를 둘 수 있는 빈칸 */ free: point[]; middle: point }
-const CRYSTAL_FLOOR = 5;
+export interface room_plan { hearth: point | null; chests: point[]; finds: find[]; traps: trap[]; vault: { seals: number[]; plates: point[] } | null; cart: point | null; rails: number[]; fort: point | null; /** 몬스터를 둘 수 있는 빈칸 */ free: point[]; middle: point }
+const CRYSTAL_FLOOR = 5, SWITCH_FLOOR = 3;
 const N = ROOM;
 
 /** 둘레의 이미 있는 방과 이어지게 방을 새긴다. 벽은 봉인만 빼면 모두 캘 수 있어 어떤 모양이 나와도 갇히지 않는다 */
@@ -65,11 +71,16 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
         let x = middle.x, y = middle.y, a = rng() * 7;
         for (let i = 0; i < steps; i++) { a += (rng() - 0.5) * 1.5; x = Math.min(N - 2, Math.max(1, x + Math.cos(a))); y = Math.min(N - 2, Math.max(1, y + Math.sin(a))); dig(Math.floor(x), Math.floor(y)); dig(Math.floor(x) + 1, Math.floor(y)); if (wide) { dig(Math.floor(x), Math.floor(y) + 1); dig(Math.floor(x) + 1, Math.floor(y) + 1); } }
     };
-    let hearth: point | null = null, vault: room_plan['vault'] = null;
+    let hearth: point | null = null, vault: room_plan['vault'] = null, cart: point | null = null, fort: point | null = null, rail = -1;
+    let giant = false;
     const chests: point[] = [], seals = new Set<number>(), loot: point[] = [];
     switch (w.kind) {
         case 'camp': middle.x = middle.y = 7.5; cave(0.5); disc(7.5, 6.5, 3.4); break;
-        case 'cavern': cave(0.44 + rng() * 0.1); break;
+        case 'cavern': cave(0.48 + rng() * 0.09); break;
+        case 'rock': for (let i = between(0, 3); i > 0; i--) disc(between(3, 12) + rng(), between(3, 12) + rng(), 0.9 + rng() * 0.9); break;
+        case 'track': rail = between(4, 11); cave(0.58); for (let x = 1; x < N - 1; x++) { dig(x, rail); if (rng() < 0.5) dig(x, rail - 1); if (rng() < 0.5) dig(x, rail + 1); } cart = { x: rng() < 0.5 ? 3.5 : 12.5, y: rail + 0.5 }; break;
+        case 'fort': disc(8, 8, 7.4); fort = { x: 8.5, y: 8.5 }; break;
+        case 'den': disc(8, 8, 7.2); break;
         case 'burrow': for (let i = between(2, 4); i > 0; i--) worm(between(14, 30), rng() < 0.3); break;
         case 'maze': {
             // 두 칸마다 방을 두고 사이 벽을 튼다. 외길이면 답답해서 벽을 몇 개 더 튼다
@@ -95,7 +106,7 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
         case 'nest': disc(7.5, 7.5, 5.5 + rng()); cave(0.55); break;
         case 'hoard': disc(middle.x, middle.y, 2.6); loot.push(middle); break;
         case 'hush': disc(7.5 + rng(), 7.5 + rng(), 6.3); break;
-        case 'vein': worm(between(10, 18), false); break;
+        case 'vein': worm(between(10, 18), false); if (rng() < 0.6) { disc(middle.x, middle.y, 1.9); giant = true; } break;
         case 'garden': disc(7.5, 7.5, 5); cave(0.5); break;
         case 'shelter': cave(0.56); disc(middle.x, middle.y, 2.7); hearth = { ...middle }; break;
         case 'great': disc(8, 8, 7); for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) dig(x, y, false); hearth = { x: 8.5, y: 8.5 }; break;
@@ -112,7 +123,7 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
     const grow = (p: point) => ({ x: p.x + w.x, y: p.y + w.y }), tile = (x: number, y: number) => (w.y + y) * MAP_W + w.x + x;
     // 옆방이 이미 트여 있으면 이쪽도 몇 칸 이어 준다. 안 그러면 모든 방이 네모 상자로 보인다
     for (let k = 1; k < N - 1; k++) for (const [ox, oy, x, y, dx, dy] of [[-1, k, 0, k, 1, 0], [N, k, N - 1, k, -1, 0], [k, -1, k, 0, 0, 1], [k, N, k, N - 1, 0, -1]])
-        if (w.y + oy >= 0 && tiles.get(tile(ox, oy)) === FLOOR && rng() < 0.75) for (let d = 0; d < 3 && !(d && open[at(x + dx * d, y + dy * d)]); d++) if (!seals.has(at(x + dx * d, y + dy * d))) dig(x + dx * d, y + dy * d);
+        if (w.y + oy >= 0 && tiles.get(tile(ox, oy)) === FLOOR && rng() < 0.35) for (let d = 0; d < 3 && !(d && open[at(x + dx * d, y + dy * d)]); d++) if (!seals.has(at(x + dx * d, y + dy * d))) dig(x + dx * d, y + dy * d);
 
     const rich = w.kind === 'vein' ? 2.4 : 1;
     const walls: [number, number][] = [[ORE, 0.085 * rich], [WOOD, 0.04], [ROOT, w.theme === 'moss' ? 0.07 : 0.025], [FOSSIL, 0.013 * rich], [NEST, w.kind === 'nest' ? 0.07 : 0.016], [LAMP, 0.01], [GLOOM, 0.02 * rich], [ODD, 0.014], [CRYSTAL, w.floor < CRYSTAL_FLOOR ? 0 : 0.008 * rich]];
@@ -128,7 +139,7 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         if (!open[at(x, y)]) continue;
         const p = { x: x + 0.5, y: y + 0.5 };
-        if ([hearth, ...chests, ...(w.kind === 'shaft' ? [middle] : [])].some((c) => c && Math.hypot(c.x - p.x, c.y - p.y) < 1.5) || (w.kind === 'vault' && x > 4 && x < 11 && y > 4 && y < 11)) continue;
+        if ([hearth, cart, fort, ...chests, ...(w.kind === 'shaft' || giant ? [middle] : [])].some((c) => c && Math.hypot(c.x - p.x, c.y - p.y) < 1.5) || (w.kind === 'vault' && x > 4 && x < 11 && y > 4 && y < 11)) continue;
         free.push(p);
         if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !open[at(Math.min(15, Math.max(0, x + dx)), Math.min(15, Math.max(0, y + dy)))])) edge.push(p);
     }
@@ -137,8 +148,11 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
     if (w.kind === 'shaft') put('shaft', { ...middle });
     if (w.kind === 'hoard') { for (let i = between(1, 3); i > 0; i--) { const p = take(free); if (p) chests.push(p); } for (let i = between(0, 2); i > 0; i--) put('safe', take(free)); }
     if (w.kind === 'vault') { put('safe', { x: 9.5, y: 8.5 }); for (const [x, y] of [[6.5, 9.5], [9.5, 6.5]]) put('pot', { x, y }); const a = { x: 2.5, y: 8 }, b = { x: 13.5, y: 8 }; vault = { seals: [...seals].map((i) => tile(i % N, Math.floor(i / N))), plates: [a, b].map(grow) }; for (const p of [a, b]) for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) tiles.set(tile(Math.floor(p.x) + dx, Math.floor(p.y) + dy), FLOOR); }
-    if (w.kind !== 'hoard' && w.kind !== 'camp' && rng() < 0.13 * w.bounty) { const p = take(edge); if (p) chests.push(p); }
-    if (w.kind !== 'camp' && rng() < 0.07 * w.bounty) put('safe', take(edge));
+    if (giant) put('giant', { ...middle });
+    if (w.kind === 'den') { for (let i = 0; i < 4; i++) { const p = take(edge); if (p) chests.push(p); } for (let i = 0; i < 2; i++) put('safe', take(edge)); }
+    if (!['camp', 'great', 'lair', 'den', 'fort'].includes(w.kind) && w.floor >= SWITCH_FLOOR && rng() < 0.06) put('switch', take(edge));
+    if (!['hoard', 'camp', 'den', 'fort'].includes(w.kind) && rng() < 0.13 * w.bounty) { const p = take(edge); if (p) chests.push(p); }
+    if (!['camp', 'fort'].includes(w.kind) && rng() < 0.07 * w.bounty) put('safe', take(edge));
     // 개수를 정해 두면 몇 판 만에 외워 버린다. 아무것도 없는 방과 가득한 방이 모두 나와야 한다
     const wares = Object.entries(WARES[w.theme]) as [find_kind, number][], sum = wares.reduce((n, [, v]) => n + v, 0);
     for (let n = Math.floor(rng() ** 1.4 * (KINDS[w.kind].loot + 1) * w.bounty); n > 0;) {
@@ -151,6 +165,6 @@ export function carve_room(rng: rng, tiles: grid, w: room_wish): room_plan {
         if (['pot', 'barrel', 'crate'].includes(kind)) for (const p of free.filter((q) => Math.abs(q.x - first.x) + Math.abs(q.y - first.y) === 1).slice(0, Math.min(n, 2))) { for (const l of [free, edge]) { const k = l.indexOf(p); if (k >= 0) l.splice(k, 1); } put(kind, p); n--; }
     }
     const lay = (kind: trap['kind'], n: number) => { for (; n > 0; n--) { const p = take(free); if (p) traps.push({ kind, ...grow(p), found: false, rest: 0 }); } };
-    if (!['camp', 'garden', 'shelter', 'great', 'lair', 'hush'].includes(w.kind)) { lay('spike', w.kind === 'gauntlet' ? between(6, 10) : Math.floor(rng() * 3)); lay('snare', w.kind === 'gauntlet' ? between(1, 3) : rng() < 0.3 ? 1 : 0); }
-    return { hearth: hearth && grow(hearth), chests: chests.map(grow), finds, traps, vault, free: free.map(grow), middle: grow(middle) };
+    if (!['camp', 'garden', 'shelter', 'great', 'lair', 'hush', 'fort', 'den'].includes(w.kind)) { lay('spike', w.kind === 'gauntlet' ? between(6, 10) : Math.floor(rng() * 3)); lay('snare', w.kind === 'gauntlet' ? between(1, 3) : rng() < 0.3 ? 1 : 0); }
+    return { hearth: hearth && grow(hearth), chests: chests.map(grow), finds, traps, vault, cart: cart && grow(cart), rails: rail < 0 ? [] : Array.from({ length: N - 2 }, (_, x) => tile(x + 1, rail)), fort: fort && grow(fort), free: free.map(grow), middle: grow(middle) };
 }

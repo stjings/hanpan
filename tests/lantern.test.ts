@@ -24,7 +24,7 @@ const wall = (s: lantern_state, x: number, y: number, t: number) => { s.tiles.se
 const tile = (s: lantern_state, x: number, y: number) => s.tiles.get(tile_at(x, y));
 const wear = (s: lantern_state, id: string, k = 0) => { const m = s.miners[k]; give_item(s, m, { id, rarity: 0, level: 0 }); const g = m.bag.find((x) => x.id === id)!; for (const set of m.sets) set[def_of(id).slot] = g.uid; input(s, m.id, { type: 'strip', slot: 'x' }, dice); give_item(s, m, { id: 'w_pick', rarity: 0, level: 0 }); return g; };
 const hearth_at = (s: lantern_state, x: number, y: number, big = false) => { const h = { x, y, floor: floor_at(s, { x, y }), progress: 0, lit: false, found: true, woke: false, big, guard: null }; s.hearths.push(h); return h; };
-const NEW_MOB = { damage: 0, awake: false, cooldown: 0, frozen: 0, hurt: {}, act: 9, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null, crowd: 2, home: { x: 0, y: 0 }, floor: 1, phase: 1, tell: null, idle: 0 };
+const NEW_MOB = { damage: 0, awake: false, cooldown: 0, frozen: 0, hurt: {}, act: 9, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null, crowd: 2, home: { x: 0, y: 0 }, floor: 1, phase: 1, tell: null, idle: 0, slow: 0 };
 
 test('방: 벽 너머는 정해지지 않았다가, 부수거나 보이는 순간 생긴다', () => {
     for (let i = 0; i < 100; i++) {
@@ -84,7 +84,7 @@ test('자동 채굴: 벽에 딱 붙어 밀 때만 캐고, 붙어서 밀면 반�
         input_lantern(s, 'p1', { type: 'keys', dx, dy });
         let hits = 0;
         for (let n = 0; n < 12 * TICK_HZ && (dx ? Math.abs(m.x - X) : Math.abs(m.y - Y)) < 3.6; n++) {
-            s.events = []; s.finds = []; s.mobs = []; s.zones = []; m.hp = 100; tick_lantern(s, 1 / TICK_HZ, dice);
+            s.events = []; s.finds = []; s.mobs = []; s.zones = []; m.hp = 100; m.immune = 9; tick_lantern(s, 1 / TICK_HZ, dice);
             if (s.events.some((e) => e.e === 'dig')) { hits++; const d = dx ? Math.abs(Math.abs(m.x - X) - 2.2) : Math.abs(Math.abs(m.y - Y) - 2.2); assert.ok(d < 0.01, `벽에서 ${d} 떨어져 캤다`); }
         }
         assert.ok(hits >= 1 && (dx ? Math.abs(m.x - X) : Math.abs(m.y - Y)) >= 3.6, `타일 ${t} 방향 ${dx},${dy} 에서 못 뚫었다`);
@@ -98,7 +98,7 @@ test('자동 채굴: 걷거나, 벽을 스쳐 가거나, 등지거나, 서 있�
     assert.equal(quiet((s) => { side(s); s.miners[0].x = X + 0.2; }, { dx: -1 }), 0, '벽을 등지고 간다');
     assert.equal(quiet((s) => { side(s); s.miners[0].x = X + 0.2; }, {}), 0, '벽 옆에 서 있다');
     assert.equal(quiet((s) => { side(s); s.miners[0].x = X - 3; }, { dx: 1 }, 0.5), 0, '아직 벽에 닿지 않았다');
-    assert.ok(quiet((s) => { side(s); s.miners[0].x = X + 0.2; }, { dx: 1 }) >= 3);
+    assert.ok(quiet((s) => { side(s); s.miners[0].x = X + 0.2; }, { dx: 1 }) >= DIG_HITS[DIRT]);
 });
 test('자동 채굴: 어느 자리에서 어느 쪽으로 밀어도 멈춰 서지 않는다', () => {
     const rng = seeded(77), dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -403,10 +403,10 @@ test('채집: 버섯은 밟으면 점액이 되고, 항아리는 치면 깨지�
 test('금고: 함께 열면 빠르고, 몬스터를 깨우고, 폭탄으로 따면 장비가 부서진다', () => {
     const open = (n: number, sec: number) => { const s = empty(n); lay(s, 'safe', X + 0.5, Y); run(s, sec); return s; };
     assert.equal(open(1, OPEN_S.safe! - 1).finds.length, 1);
-    const pair = open(2, OPEN_S.safe! / 2 + 0.3); assert.equal(pair.finds.length, 0);
-    for (const m of pair.miners) { assert.equal(m.ore, 8); assert.ok(m.bag.length >= 2); }
+    const pair = open(2, OPEN_S.safe! / 2 + 2.5); assert.ok(!pair.finds.some((f) => f.kind === 'safe'));
+    assert.ok(Math.abs(pair.miners[0].ore + pair.miners[1].ore - 16) < 1e-6); for (const m of pair.miners) { assert.ok(m.ore > 5); assert.ok(m.bag.length >= 2); }
     const s = empty(1), m = s.miners[0]; lay(s, 'safe', m.x + 1, m.y); const before = m.bag.length;
-    s.props.push({ kind: 'bomb', x: m.x, y: m.y, left: 0.1, power: 1, tick: 0, owner: 'p1' }); run(s, 0.3);
+    s.props.push({ kind: 'bomb', x: m.x, y: m.y, left: 0.1, power: 1, tick: 0, owner: 'p1' }); run(s, 2.5);
     assert.equal(s.finds.length, 0); assert.equal(m.ore, 8); assert.equal(m.bag.length, before);
 });
 test('이상한 벽: 좋은 일과 나쁜 일이 섞이고, 나쁜 일도 피할 틈을 준다', () => {

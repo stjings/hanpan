@@ -1,4 +1,4 @@
-import { BAND_H, CRYSTAL, DIRT, FLOOR, FOSSIL, GLOOM, LAMP, MAP_W, NEST, ODD, ORE, ROOT, SEAL, TICK_HZ, UNKNOWN, WOOD, add_mob, around, clear_line, create_lantern, give_item, grid, in_zone, input_lantern, max_hp, open_room, room_at, tick_lantern, tile_at, view_cooldowns, view_gear, view_lantern, type boss_kind, type gear_view, type lantern_view, type point } from '../src/shared/lantern.ts';
+import { BAND_H, CRYSTAL, DIRT, FLOOR, FOSSIL, GLOOM, LAMP, MAP_W, NEST, ODD, ORE, ROOT, SEAL, LAMP_COST, TICK_HZ, UNKNOWN, WALL_1, WOOD, add_mob, around, clear_line, create_lantern, give_item, grid, in_zone, input_lantern, max_hp, open_room, room_at, tick_lantern, tile_at, view_cooldowns, view_gear, view_lantern, type boss_kind, type gear_view, type lantern_view, type point } from '../src/shared/lantern.ts';
 import { RANGED, SLOTS, can_upgrade, def_of, power_of, roll_item, upgrade_cost } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 
@@ -27,7 +27,9 @@ export function bot_taps(v: lantern_view, known: grid, gear: gear_view, cooldown
     }
     if (gear.bag.length > 20) { const junk = gear.bag.filter((g) => !gear.sets.some((set) => SLOTS.some((k) => set[k] === g.uid))).sort((a, b) => worth(a) - worth(b))[0]; if (junk) out.push({ type: 'salvage', uid: junk.uid }); }
     const near = v.mobs.filter((o) => o.awake && Math.hypot(o.x - me.x, o.y - me.y) < 2.6).length;
-    if ((!me.safe ? me.hp < me.max * 0.95 : me.hp < me.max * 0.45 && !is_warm(v, known, me) && !v.boss) && (gear.torches || gear.wood >= 2)) out.push({ type: 'torch' });
+    // 어두운 데서는 등불부터 멘다
+    if (!me.safe && v.self && !v.self.lamp && (v.self.lamps || (gear.wood >= LAMP_COST.wood + 2 && gear.gel >= LAMP_COST.gel))) out.push({ type: 'lamp' });
+    else if ((!me.safe ? me.hp < me.max * 0.95 : me.hp < me.max * 0.45 && !is_warm(v, known, me) && !v.boss) && (gear.torches || gear.wood >= 2)) out.push({ type: 'torch' });
     if (me.hp < me.max * 0.4 && (gear.potions || gear.gel >= 3)) out.push({ type: 'potion' });
     if (near) { cooldowns.forEach((c, n) => { if (!c) out.push({ type: 'skill', n }); }); if (v.self?.unique && v.self.unique.charge >= v.self.unique.need) out.push({ type: 'power' }); }
     return out;
@@ -72,6 +74,11 @@ export function bot_keys(v: lantern_view, known: grid, gear: gear_view, id: stri
     const prize: (point & { kind?: string }) | undefined = my.loot++ < LOOT_TICKS ? prizes.find(same) ?? prizes.sort((a, b) => far(a) - far(b))[0] : undefined;
     my.prize = prize;
     if (prize) return far(prize) < (prize.kind === 'unique' ? 0.5 : 1) && clear_line(known, me, prize) ? stop : go(prize);
+    // 접수방은 갈 만할 때만 건다
+    const fort = style === 'roam' && ready && me.hp > me.max * 0.8 ? v.forts.find((f) => (f.state === 'idle' && !f.cool) || f.state === 'fight') : undefined;
+    if (fort) return far(fort) < 1.4 ? { ...stop, use: true } : go(fort);
+    const spilled = v.gems.sort((a, b) => far(a) - far(b))[0];
+    if (spilled && clear_line(known, me, spilled)) return go(spilled);
     if (close && mates[0] && me.id > mates[0].id) { if (far(mates[0]) > 2) return go(mates[0]); return stop; }
     if (close && mates.some((m) => far(m) > 9 && far(m) < 40)) return stop;
     // 강화할 만큼 모았으면 가까운 쉼터에 들른다
@@ -85,7 +92,7 @@ export function bot_keys(v: lantern_view, known: grid, gear: gear_view, id: stri
 }
 
 /** 아는 칸은 그대로, 벽은 캐는 시간만큼 비싸게 쳐서 가장 싼 길의 첫걸음을 고른다. 지도가 끝없이 길어서 나와 목표 둘레만 본다 */
-const PRICE: Record<number, number> = { [FLOOR]: 1, [DIRT]: 5, [ORE]: 6, [WOOD]: 4, [ROOT]: 4, [NEST]: 5, [ODD]: 6, [LAMP]: 6, [FOSSIL]: 7, [CRYSTAL]: 8, [GLOOM]: 8, [UNKNOWN]: 3 };
+const PRICE: Record<number, number> = { [FLOOR]: 1, [DIRT]: 5, [ORE]: 6, [WOOD]: 4, [ROOT]: 4, [NEST]: 5, [ODD]: 6, [LAMP]: 6, [FOSSIL]: 7, [CRYSTAL]: 8, [GLOOM]: 8, [UNKNOWN]: 3, [WALL_1]: 6, [WALL_1 + 1]: 8, [WALL_1 + 2]: 10 };
 function route(known: grid, me: { x: number; y: number }, goal: { x: number; y: number }, avoid: { x: number; y: number }[] = []) {
     const top = Math.max(0, Math.floor(Math.min(me.y, goal.y)) - 12), low = Math.floor(Math.max(me.y, goal.y)) + 12, from = tile_at(me.x, me.y), left = Math.floor(Math.min(me.x, goal.x)) - 12, right = Math.floor(Math.max(me.x, goal.x)) + 12;
     const to = Math.max(0, Math.floor(goal.y)) * MAP_W + Math.min(MAP_W - 2, Math.max(1, Math.floor(goal.x))), bad = new Set(avoid.map((p) => tile_at(p.x, p.y)));
