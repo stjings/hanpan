@@ -1,6 +1,7 @@
 import art from './sprites.json';
 import { CLAUDE_ART } from './claude-art.ts';
 import lantern_art from './lantern-art.json';
+import wear from './lantern-wear.json';
 
 const SPRITES: Record<string, string[]> = { ...art.sprites, ...CLAUDE_ART, ...lantern_art };
 export const has_sprite = (id: string) => !!SPRITES[id];
@@ -48,8 +49,10 @@ const HATS: Record<string, string[]> = {
     h_crown: ['................', '..k...kk...k....', '.kyk.kyyk.kyk...', '.kyykyyyykyyk...', '.kyyyyryyyyYk...', '.keyyyyyyyeYk...', '.keeYYYYeeeYk...', '..kekkkkekkk....', '...k....k.......'].map((r) => `.${r.slice(0, 15)}`),
 };
 export const HERO_H = 20;
-export function draw_hero(look: string[], color: number): string {
-    const key = `hero:${color}:${look.filter((id) => 'hsb'.includes(id[0])).join()}`;
+const WEAR = wear as Record<string, { hat: string[]; body: string[] }>;
+/** dress 는 능력치 없는 코스튬. 입으면 모자와 옷 대신 통째로 덧입힌다 */
+export function draw_hero(look: string[], color: number, dress = ''): string {
+    const key = `hero:${color}:${dress}:${look.filter((id) => 'hsb'.includes(id[0])).join()}`;
     const hit = cache.get(key);
     if (hit) return hit;
     const c = document.createElement('canvas'), g = c.getContext('2d')!;
@@ -61,7 +64,10 @@ export function draw_hero(look: string[], color: number): string {
         g.fillRect(x, top + y, 1, 1);
     }));
     paint(SPRITES.hero, HERO_H - 16);
-    paint(HATS[look.find((id) => HATS[id]) ?? ''] ?? [], 0);
+    const cos = WEAR[dress];
+    // 코스튬의 색은 정해져 있다. 몸 색이나 신발 색으로 바꿔 칠하지 않는다
+    if (cos) for (const rows of [cos.body, cos.hat]) rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = PALETTE[ch] ?? '#f0f'; g.fillRect(x, y, 1, 1); } }));
+    else paint(HATS[look.find((id) => HATS[id]) ?? ''] ?? [], 0);
     const url = c.toDataURL();
     cache.set(key, url);
     return url;

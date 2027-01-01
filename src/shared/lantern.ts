@@ -86,7 +86,9 @@ const MARK_S = 3.5;
 const COMBO_TEAM = 1.3;
 /** 사람 수별 보스 체력 배수. 혼자면 훨씬 약하다 */
 const BOSS_HP = [1, 1.9, 2.9, 3.9];
-const BOSS_SOLO_DAMAGE = 0.5;
+/** 혼자나 둘이면 쓰러진 사람을 일으켜 줄 손이 모자란다. 그만큼 덜 아프게 한다 */
+const BOSS_DAMAGE = [0.28, 0.8, 1, 1];
+const boss_damage = (crowd: number) => BOSS_DAMAGE[Math.min(crowd, 4) - 1];
 /** 혼자면 몬스터를 나눠 맡을 사람이 없다 */
 const SOLO_CROWD = 0.8;
 const SHIELD_AT = [0.66, 0.33];
@@ -485,7 +487,8 @@ export function open_room(s: lantern_state, rng: rng, key: number, by: miner, lo
     if (p.kind === 'lair') add_mob(s, rng() < 0.5 ? 'boss_slime' : 'boss_furnace', made.middle, crowd);
     // 폭탄으로 터뜨려 열면 안에 있던 것들이 깨어 있다
     const spots = made.free.filter((q) => gap(q, by) > 5 && (!made.hearth || gap(q, made.hearth) > 4));
-    const count = Math.round((2 + Math.min(5, floor * 0.08) + rng() * 2.6) * KINDS[p.kind].mobs * (1 + (crowd - 1) * 0.35) * (crowd === 1 ? SOLO_CROWD : 1) * (has('crowd') ? 1.5 : 1) * (p.theme === 'ruin' ? RUIN_CROWD : 1));
+    // 혼자면 보스 방에 졸개를 두지 않는다. 지는 까닭이 보스가 아니라 등 뒤의 슬라임이 되어 버린다
+    const count = p.kind === 'great' && crowd === 1 ? 0 : Math.round((2 + Math.min(5, floor * 0.08) + rng() * 2.6) * KINDS[p.kind].mobs * (1 + (crowd - 1) * 0.35) * (crowd === 1 ? SOLO_CROWD : 1) * (has('crowd') ? 1.5 : 1) * (p.theme === 'ruin' ? RUIN_CROWD : 1));
     for (let i = 0; i < count && spots.length; i++) {
         const kinds = CROWD[p.theme].filter((k) => floor > 2 || GENTLE.includes(k));
         add_mob(s, pick(rng, kinds), spots.splice(Math.floor(rng() * spots.length), 1)[0], crowd, loud && rng() < 0.7);
@@ -531,7 +534,7 @@ const wealth = (floor: number) => 1 + (floor - 1) * 0.02;
 
 export function add_mob(s: lantern_state, kind: mob_kind, at: point, crowd: number, awake = false) {
     const boss = is_boss(kind), floor = floor_at(s, at), hp = Math.round(MOBS[kind].hp * hp_scale(floor) * (boss ? BOSS_HP[Math.min(crowd, 4) - 1] : (1 + (crowd - 1) * 0.45) * (cursed(s, at, 'thick') ? 1.4 : 1)));
-    const o: mob = { id: s.seq++, kind, x: at.x, y: at.y, hp, max: hp, damage: Math.round(MOBS[kind].damage * damage_scale(floor) * (boss && crowd === 1 ? BOSS_SOLO_DAMAGE : 1)), awake, cooldown: 0, frozen: 0, hurt: {}, act: 2.5, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null, crowd, home: { x: at.x, y: at.y }, floor, phase: 1, tell: null, idle: 0, slow: 0 };
+    const o: mob = { id: s.seq++, kind, x: at.x, y: at.y, hp, max: hp, damage: Math.round(MOBS[kind].damage * damage_scale(floor) * (boss ? boss_damage(crowd) : 1)), awake, cooldown: 0, frozen: 0, hurt: {}, act: 2.5, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null, crowd, home: { x: at.x, y: at.y }, floor, phase: 1, tell: null, idle: 0, slow: 0 };
     s.mobs.push(o);
     return o;
 }
@@ -561,14 +564,14 @@ function run_presence(s: lantern_state, dt: number) {
         if (now <= o.crowd) continue;
         const rate = BOSS_HP[Math.min(now, 4) - 1] / BOSS_HP[Math.min(o.crowd, 4) - 1];
         o.hp = Math.round(o.hp * rate); o.max = Math.round(o.max * rate);
-        if (o.crowd === 1) o.damage = Math.round(o.damage / BOSS_SOLO_DAMAGE);
+        o.damage = Math.round(o.damage * boss_damage(now) / boss_damage(o.crowd));
         o.crowd = now;
     }
 }
 function wake_boss(s: lantern_state, o: mob) {
     o.awake = true;
     // 만들 때가 아니라 마주친 지금의 사람 수로 체력을 정한다
-    if (o.hp === o.max) { const now = near_crowd(s, o.home), hp = Math.round(MOBS[o.kind].hp * hp_scale(o.floor) * BOSS_HP[Math.min(now, 4) - 1]); o.hp = o.max = hp; o.damage = Math.round(MOBS[o.kind].damage * damage_scale(o.floor) * (now === 1 ? BOSS_SOLO_DAMAGE : 1)); o.crowd = now; }
+    if (o.hp === o.max) { const now = near_crowd(s, o.home), hp = Math.round(MOBS[o.kind].hp * hp_scale(o.floor) * BOSS_HP[Math.min(now, 4) - 1]); o.hp = o.max = hp; o.damage = Math.round(MOBS[o.kind].damage * damage_scale(o.floor) * boss_damage(now)); o.crowd = now; }
     s.events.push({ e: 'boss_wake', x: o.x, y: o.y, id: 'all' });
     log(s, 'boss', o, null, o.floor, o.kind);
 }
@@ -752,8 +755,8 @@ function hurt_miner(s: lantern_state, m: miner, amount: number, element: element
     const blocked = Math.min(m.shield, hit);
     m.shield -= blocked; hit -= blocked;
     m.hp -= hit;
-    // 맞으면 살짝 밀려난다. 맞은 방향이 몸으로 느껴진다
-    if (from && hit > 0) walk(s.tiles, m, m.x - from.x, m.y - from.y, 0.22);
+    // 맞으면 살짝 밀려난다. 맞은 방향이 몸으로 느껴진다. 보스는 빼 둔다. 피하던 길에서 밀려나 장판을 밟는 것은 억울하다
+    if (from && hit > 0 && !is_boss(from.kind)) walk(s.tiles, m, m.x - from.x, m.y - from.y, 0.22);
     if (element === 'ice') m.chill = HEX_S;
     if (element === 'poison') m.venom = HEX_S;
     s.events.push({ e: hit > 0 ? 'hurt' : 'block', x: m.x, y: m.y, n: Math.round(hit), id: m.id });
@@ -1200,7 +1203,7 @@ function warden_act(s: lantern_state, rng: rng, o: mob, prey: miner, team: miner
         o.stun = 0; wait = 3.4 * slow + 4.2;
     } else if (move === 'cross') { const a = rng() * 1.57; for (let i = 0; i < 4; i++) { line(a + i * 1.5708, 1.4, home, 10); line(a + 0.785 + i * 1.5708, 2.5, home, 10); } wait = 4; }
     else if (move === 'rain') { for (let i = 0; i < 12; i++) { const a = rng() * 6.283, d = Math.sqrt(rng()) * 6.5; put({ x: home.x + Math.cos(a) * d, y: home.y + Math.sin(a) * d, r: 1.35 }, 1.1 + i * 0.16, 1); } for (const m of team) put({ x: m.x, y: m.y, r: 1.5 }, 1.3, 1); wait = 4; }
-    else for (let i = 0; i < team.length + 1 && s.mobs.filter((x) => gap(x, o) < BOSS_LEASH).length < 8; i++) add_mob(s, 'bat', { x: o.x, y: o.y }, 1, true);
+    else for (let i = 0; i < (alone ? 1 : team.length + 1) && s.mobs.filter((x) => gap(x, o) < BOSS_LEASH).length < 8; i++) add_mob(s, 'bat', { x: o.x, y: o.y }, 1, true);
     o.tell = { k: move, left: move === 'night' ? 3.4 * slow : 1.4 };
     o.act = wait;
     s.events.push({ e: 'boss_act', x: o.x, y: o.y });

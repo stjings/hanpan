@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { BAG_MAX, COMBOS, DUOS, type gear_view } from '../../shared/lantern.ts';
+import { BAG_MAX, COMBOS, COSTUMES, DUOS, type gear_view } from '../../shared/lantern.ts';
 import { AUTO_ATTACK, AUTO_DIG, CHARGE_TEXT, CRAFT_COST, ITEMS, POWER_LEAD, RARITY, SLOTS, SLOT_NAMES, STAT_NAMES, can_upgrade, def_of, gear_stats, memory_stats, power_of, salvage_value, skill_mana, skill_power, skill_wait, upgrade_cost, type element, type gear, type stat } from '../../shared/lantern-items.ts';
 import { Sprite, draw_hero } from '../sprite.tsx';
 import { Window } from './lantern-window.tsx';
@@ -7,26 +7,26 @@ import { Window } from './lantern-window.tsx';
 export const Icon = ({ id, size = 40 }: { id: string; size?: number }) => <Sprite id={id} size={size} />;
 export const ELEMENT_NAMES: Record<element, string> = { none: '없음', fire: '불', ice: '얼음', poison: '독' };
 const POWER_TEXT: Record<string, (n: number) => string> = {
-    drill: (n) => `${Math.round(n)}칸`, flare: (n) => `${Math.round(n)}초`, turret: (n) => `${Math.round(n)}초`, heal: (n) => `HP ${Math.round(n)}`, shield: (n) => `피해 ${Math.round(n)} 흡수`, frost: (n) => `${n.toFixed(1)}초`, reveal: (n) => `반경 ${Math.round(n)}칸`,
+    drill: (n) => `${Math.round(n)}칸`, flare: (n) => `${Math.round(n)}초`, turret: (n) => `${Math.round(n)}초`, heal: (n) => `HP ${Math.round(n)}`, shield: (n) => `피해 ${Math.round(n)} 흡수`, frost: (n) => `${n.toFixed(1)}초`, reveal: (n) => `반경 ${Math.round(n)}칸`, seek: () => '바로', burst: (n) => `${Math.round(n)}칸`, bore: (n) => `${Math.round(n)}칸`,
 };
 const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 const auto_text = (id: string) => def_of(id).quirk ?? (AUTO_DIG[id] ? '걸으며 벽을 캐는 속도가 빠르다' : AUTO_ATTACK[id] ? '가까운 적을 저절로 공격한다' : '');
 const tone = (g: gear) => (def_of(g.id).unique ? 'is_unique' : `r${g.rarity}`);
-type tab = 'bag' | 'craft' | 'codex';
+type tab = 'bag' | 'wear' | 'craft' | 'codex';
 
 /** 가방·제작·도감을 창 하나에 모은다. 창이 여러 개 뜨면 어느 것을 닫아야 할지부터 헷갈린다 */
-export function Bag({ gear, camp, color, floor, wait, act, close }: { gear: gear_view; camp: boolean; color: number; floor: number; wait: number; act: (a: unknown) => void; close: () => void }) {
+export function Bag({ gear, camp, color, dress, floor, wait, act, close }: { gear: gear_view; camp: boolean; color: number; dress: string; floor: number; wait: number; act: (a: unknown) => void; close: () => void }) {
     const [pick, set_pick] = useState(''), [tab, set_tab] = useState<tab>('bag');
     const set = gear.sets[gear.set], chosen = gear.bag.find((g) => g.uid === pick), worn = SLOTS.map((s) => gear.bag.find((g) => g.uid === set[s]));
     const gap = (n: number) => (n >= floor ? 'is_good' : n >= floor - 3 ? '' : 'is_bad');
     return <Window id="bag" title="가방" width={820} close={close}>
-        <nav class="mine_tabs">{([['bag', '장비와 강화'], ['craft', '제작과 연계'], ['codex', `장비 도감 ${gear.found.length}/${ITEMS.length}`]] as [tab, string][]).map(([k, name]) => <button key={k} class={tab === k ? 'is_on' : ''} onClick={() => set_tab(k)}>{name}</button>)}
+        <nav class="mine_tabs">{([['bag', '장비와 강화'], ['wear', `옷장 ${gear.costumes.length}/${COSTUMES.length}`], ['craft', '제작과 연계'], ['codex', `장비 도감 ${gear.found.length}/${ITEMS.length}`]] as [tab, string][]).map(([k, name]) => <button key={k} class={tab === k ? 'is_on' : ''} onClick={() => set_tab(k)}>{name}</button>)}
             <span>광석 <b>{gear.ore}</b> · 수정 <b>{gear.crystal}</b></span></nav>
         {tab === 'bag' && <div class="mine_split">
             <div>
                 <div class="bag_sets">{['Z', 'X', 'C'].map((k, n) => <button key={k} class={gear.set === n ? 'is_on' : ''} onClick={() => act({ type: 'set', n })}><kbd>{k}</kbd> 세트 {n + 1}</button>)}</div>
                 <div class="bag_body">
-                    <img class="sprite" src={draw_hero(worn.filter((g): g is gear => !!g).map((g) => g.id), color)} width={64} height={80} alt="내 모습" />
+                    <img class="sprite" src={draw_hero(worn.filter((g): g is gear => !!g).map((g) => g.id), color, dress)} width={64} height={80} alt="내 모습" />
                     <ul class="bag_worn">{SLOTS.map((s, i) => { const g = worn[i]; return <li key={s}><button class={g ? `${tone(g)}${pick === g.uid ? ' is_on' : ''}` : 'is_empty'} disabled={!g} onClick={() => g && set_pick(g.uid)} aria-label={SLOT_NAMES[s]}>{g && <Icon id={g.id} />}</button><small>{SLOT_NAMES[s]}</small></li>; })}</ul>
                 </div>
                 <ul class="bag_might">
@@ -40,6 +40,11 @@ export function Bag({ gear, camp, color, floor, wait, act, close }: { gear: gear
                 {chosen ? <Detail g={chosen} gear={gear} camp={camp} act={act} /> : <p class="hint">장비를 누르면 설명과 강화가 나와요. 두 번 누르면 바로 입어요.<br />칸의 숫자는 위력이에요. 지금 층보다 낮으면 버거워요.</p>}
             </div>
         </div>}
+        {tab === 'wear' && <>
+            <p>코스튬은 능력치가 없는 겉모습이에요. 상자, 금고, 보스, 접수방에서 나오고 한번 얻으면 다음 광산에서도 입을 수 있어요.</p>
+            <ul class="bag_wear"><li><button class={dress ? '' : 'is_on'} onClick={() => act({ type: 'dress', id: '' })}><img class="sprite" src={draw_hero(worn.filter((g): g is gear => !!g).map((g) => g.id), color)} width={64} height={80} alt="" /><b>장비 그대로</b></button></li>
+                {COSTUMES.map((c) => { const has = gear.costumes.includes(c.id); return <li key={c.id}><button class={`c${c.rare}${dress === c.id ? ' is_on' : ''}${has ? '' : ' is_unknown'}`} disabled={!has} onClick={() => act({ type: 'dress', id: c.id })}><img class="sprite" src={draw_hero([], color, c.id)} width={64} height={80} alt="" /><b>{has ? c.name : '???'}</b></button></li>; })}</ul>
+        </>}
         {tab === 'craft' && <div class="mine_split">
             <div class="bag_craft"><b>새 장비 만들기</b><small>희귀 등급 이상이 나와요. 광석 {gear.ore}/{CRAFT_COST.ore}, 수정 {gear.crystal}/{CRAFT_COST.crystal}{camp ? '' : ' · 불 켜진 화로 곁에서 할 수 있어요'}</small>
                 <div>{SLOTS.map((s) => <button key={s} disabled={!camp || gear.ore < CRAFT_COST.ore || gear.crystal < CRAFT_COST.crystal} onClick={() => act({ type: 'craft', slot: s })}>{SLOT_NAMES[s]}</button>)}</div>

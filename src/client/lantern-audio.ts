@@ -9,10 +9,25 @@ interface beep { w: OscillatorType | 'noise'; f: number; to?: number; t: number;
 const SFX: Record<string, beep[]> = {
     dig: [{ w: 'noise', f: 1400, to: 500, t: 0.06, v: 0.14 }, { w: 'square', f: 190, to: 120, t: 0.05, v: 0.05 }],
     break: [{ w: 'noise', f: 900, to: 180, t: 0.2, v: 0.24 }, { w: 'triangle', f: 130, to: 60, t: 0.14, v: 0.16 }],
-    hit: [{ w: 'noise', f: 2600, to: 900, t: 0.07, v: 0.15 }, { w: 'square', f: 420, to: 200, t: 0.07, v: 0.06 }],
-    weak: [{ w: 'square', f: 700, to: 1100, t: 0.09, v: 0.07 }, { w: 'noise', f: 3000, to: 1200, t: 0.08, v: 0.14 }],
-    kill: [{ w: 'square', f: 360, to: 90, t: 0.18, v: 0.07 }, { w: 'noise', f: 1200, to: 200, t: 0.16, v: 0.12 }],
-    hurt: [{ w: 'sawtooth', f: 320, to: 110, t: 0.2, v: 0.15 }, { w: 'noise', f: 800, to: 250, t: 0.14, v: 0.22 }],
+    // 찰싹 하는 높은 소리 밑에 묵직한 낮은 소리를 깐다. 높은 소리만 있으면 종이를 치는 것 같다
+    hit: [{ w: 'noise', f: 3400, to: 700, t: 0.07, v: 0.2 }, { w: 'triangle', f: 210, to: 62, t: 0.11, v: 0.3 }, { w: 'square', f: 420, to: 180, t: 0.05, v: 0.05 }],
+    weak: [{ w: 'noise', f: 4600, to: 500, t: 0.12, v: 0.26 }, { w: 'triangle', f: 250, to: 48, t: 0.18, v: 0.38 }, { w: 'square', f: 880, to: 1320, t: 0.09, v: 0.06, at: 0.02 }],
+    kill: [{ w: 'noise', f: 2600, to: 160, t: 0.2, v: 0.24 }, { w: 'triangle', f: 300, to: 50, t: 0.2, v: 0.3 }, { w: 'square', f: 520, to: 1040, t: 0.07, v: 0.05, at: 0.06 }],
+    hurt: [{ w: 'triangle', f: 170, to: 45, t: 0.2, v: 0.4 }, { w: 'noise', f: 1500, to: 220, t: 0.13, v: 0.28 }, { w: 'sawtooth', f: 340, to: 130, t: 0.16, v: 0.11 }],
+    build: [{ w: 'noise', f: 700, to: 90, t: 0.16, v: 0.34, at: 0.14 }, { w: 'triangle', f: 120, to: 48, t: 0.16, v: 0.36, at: 0.14 }, { w: 'noise', f: 2400, to: 900, t: 0.05, v: 0.08 }],
+    spill: Array.from({ length: 9 }, (_, i) => ({ w: 'triangle' as const, f: 1200 * 2 ** ([0, 7, 4, 12, 9, 16, 14, 19, 24][i] / 12), t: 0.14, v: 0.07, at: i * 0.05 })),
+    gem: [{ w: 'triangle', f: 1400, to: 1870, t: 0.07, v: 0.08 }],
+    cart: [{ w: 'noise', f: 900, to: 300, t: 0.3, v: 0.18 }, { w: 'triangle', f: 1180, to: 1120, t: 0.2, v: 0.08 }], load: [{ w: 'triangle', f: 160, to: 90, t: 0.12, v: 0.26 }, { w: 'noise', f: 2000, to: 900, t: 0.05, v: 0.12 }],
+    fuse: [{ w: 'noise', f: 6000, to: 3000, t: 0.9, v: 0.08 }, ...[0, 0.3, 0.55, 0.75].map((at) => ({ w: 'square' as const, f: 1040, t: 0.05, v: 0.05, at }))],
+    thud: [{ w: 'triangle', f: 520, to: 260, t: 0.16, v: 0.16 }, { w: 'noise', f: 1000, to: 300, t: 0.08, v: 0.12 }],
+    wave: [{ w: 'sawtooth', f: 147, t: 0.35, v: 0.14 }, { w: 'sawtooth', f: 220, t: 0.6, v: 0.14, at: 0.35 }, { w: 'noise', f: 300, to: 80, t: 0.8, v: 0.2 }],
+    fort: [0, 7, 12, 16].map((n, i) => ({ w: 'triangle' as const, f: 330 * 2 ** (n / 12), t: 0.5, v: 0.14, at: i * 0.1 })),
+    den: [{ w: 'noise', f: 900, to: 50, t: 1.1, v: 0.42 }, { w: 'triangle', f: 90, to: 28, t: 1, v: 0.4 }, { w: 'noise', f: 700, to: 50, t: 0.9, v: 0.36, at: 0.35 }],
+    scene: [{ w: 'sine', f: 660, t: 0.25, v: 0.1 }, { w: 'sine', f: 880, t: 0.25, v: 0.1, at: 0.25 }, { w: 'sine', f: 1320, t: 0.6, v: 0.1, at: 0.5 }],
+    costume: [0, 5, 9, 12, 17, 21, 24, 29].map((n, i) => ({ w: 'triangle' as const, f: 523 * 2 ** (n / 12), t: 0.3, v: 0.11, at: i * 0.06 })),
+    lamp_on: [{ w: 'noise', f: 600, to: 3000, t: 0.25, v: 0.12 }, { w: 'triangle', f: 440, to: 660, t: 0.3, v: 0.12 }], lamp_out: [{ w: 'noise', f: 2400, to: 300, t: 0.4, v: 0.12 }, { w: 'triangle', f: 440, to: 165, t: 0.45, v: 0.14 }],
+    say: [{ w: 'triangle', f: 700, to: 980, t: 0.08, v: 0.14 }, { w: 'triangle', f: 980, to: 880, t: 0.1, v: 0.12, at: 0.08 }],
+    call: [0, 0.16, 0.32].map((at, i) => ({ w: 'square' as const, f: i === 2 ? 1175 : 880, t: 0.12, v: 0.09, at })),
     block: [{ w: 'triangle', f: 900, to: 620, t: 0.14, v: 0.14 }],
     drain: [{ w: 'sine', f: 240, to: 130, t: 0.34, v: 0.2 }, { w: 'noise', f: 420, to: 160, t: 0.3, v: 0.07 }],
     heart: [{ w: 'triangle', f: 85, to: 50, t: 0.12, v: 0.34 }, { w: 'triangle', f: 75, to: 45, t: 0.14, v: 0.28, at: 0.19 }],
@@ -88,29 +103,32 @@ function noise(ctx: AudioContext) {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     return hiss;
 }
-function voice(ctx: AudioContext, b: beep, start: number, out: AudioNode) {
+function voice(ctx: AudioContext, b: beep, start: number, out: AudioNode, bend: number) {
     const vol = ctx.createGain(), end = start + b.t;
     vol.gain.setValueAtTime(b.v, start); vol.gain.exponentialRampToValueAtTime(0.0001, end);
     vol.connect(out);
     if (b.w === 'noise') {
         const src = ctx.createBufferSource(), band = ctx.createBiquadFilter();
         src.buffer = noise(ctx); src.loop = true; band.type = 'lowpass';
-        band.frequency.setValueAtTime(b.f, start); if (b.to) band.frequency.exponentialRampToValueAtTime(b.to, end);
+        band.frequency.setValueAtTime(b.f * bend, start); if (b.to) band.frequency.exponentialRampToValueAtTime(b.to * bend, end);
         src.connect(band).connect(vol); src.start(start); src.stop(end);
     } else {
         const osc = ctx.createOscillator();
-        osc.type = b.w; osc.frequency.setValueAtTime(b.f, start); if (b.to) osc.frequency.exponentialRampToValueAtTime(b.to, end);
+        osc.type = b.w; osc.frequency.setValueAtTime(b.f * bend, start); if (b.to) osc.frequency.exponentialRampToValueAtTime(b.to * bend, end);
         osc.connect(vol); osc.start(start); osc.stop(end);
     }
 }
 const last = new Map<string, number>();
+/** 자주 나는 소리는 높이를 조금씩 흔든다. 똑같은 소리가 이어지면 기계음처럼 들린다 */
+const LOOSE = ['hit', 'weak', 'dig', 'break', 'kill', 'hurt', 'gem', 'smash', 'thud', 'build'];
 /** 같은 소리가 겹치면 찢어지게 들려서 아주 짧은 사이에는 한 번만 낸다 */
 export function sfx(name: string, loud = 1) {
     const ctx = sound_out();
     if (!ctx || !SFX[name] || ctx.currentTime - (last.get(name) ?? -1) < 0.045) return;
     last.set(name, ctx.currentTime);
     const out = ctx.createGain(); out.gain.value = loud; out.connect(ctx.destination);
-    for (const b of SFX[name]) voice(ctx, b, ctx.currentTime + (b.at ?? 0), out);
+    const bend = LOOSE.includes(name) ? 0.88 + Math.random() * 0.24 : 1;
+    for (const b of SFX[name]) voice(ctx, b, ctx.currentTime + (b.at ?? 0), out, bend);
     setTimeout(() => out.disconnect(), 2500);
 }
 

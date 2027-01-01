@@ -1,7 +1,7 @@
-import { BEDROCK, BLEED_S, BLOOM_LIGHT, COMBOS, CRYSTAL, DUOS, FLOOR, FOSSIL, FREE_S, GLOOM, HEARTH_S, LAMP, LIGHT_CAMP, LIGHT_FLARE, LIGHT_SHOT, MAP_W, NEST, ODD, ORE, REVIVE_S, ROOM, ROOT, SEAL, TELLS, UNKNOWN, WOOD, grid, room_spot, walk, type combo, type duo, type find_kind, type lantern_event, type lantern_view, type theme } from '../../shared/lantern.ts';
+import { BEDROCK, BLEED_S, BLOOM_LIGHT, COMBOS, CRYSTAL, DUOS, FLOOR, FOSSIL, FORT_LIGHT, FREE_S, GLOOM, HEARTH_S, LAMP, LIGHT_CAMP, LIGHT_FLARE, LIGHT_SHOT, MAP_W, NEST, ODD, ORE, REVIVE_S, ROOM, ROOT, SAYS, SCENE_S, SEAL, TELLS, UNKNOWN, WALL_1, WAVES, WOOD, grid, room_spot, walk, type combo, type duo, type find_kind, type lantern_event, type lantern_view, type theme } from '../../shared/lantern.ts';
 import { TORCHES, def_of } from '../../shared/lantern-items.ts';
 import { read_setting, write_setting } from '../local.ts';
-import { COLORS, HERO_H, draw, draw_hero, has_sprite } from '../sprite.tsx';
+import { COLORS, HERO_H, draw, draw_hero, has_sprite, paint } from '../sprite.tsx';
 import { GLINT, LOOKS, T, ground, light_mask, noise, type spark } from './lantern-ground.ts';
 
 /** 화면 가로에 대략 이만큼의 칸이 보이게 확대한다. 모니터가 크다고 더 멀리 보이면 불공평하다 */
@@ -13,18 +13,24 @@ const MOTES = 24;
 /** 다른 테마로 넘어갈 때 어둠 색이 바뀌는 데 걸리는 정도(초당) */
 const MOOD_SPEED = 0.8;
 const MUSH_ART: Partial<Record<theme, string>> = { moss: 'mushroom_red', poison: 'mushroom_red', ice: 'mushroom_blue', water: 'mushroom_blue' };
-const FIND_ART: Record<Exclude<find_kind, 'mush'>, string> = { bloom: 'lantern_flower', pot: 'pot', barrel: 'barrel', crate: 'crate', junk: 'junk', safe: 'safe', keg: 'keg', shaft: 'shaft', unique: 'e_star' };
-const LUCK: Record<string, string> = { ore: '횡재!', item: '보물이 숨어 있었다!', heal: '따뜻한 기운', torch: '횃불 꾸러미!', crystal: '수정이다!', mobs: '몬스터 둥지였다!', blast: '터진다! 피해!', gas: '독가스! 피해!', dark: '횃불이 꺼졌다!' };
+const FIND_ART: Record<Exclude<find_kind, 'mush'>, string> = { bloom: 'lantern_flower', pot: 'pot', barrel: 'barrel', crate: 'crate', junk: 'junk', safe: 'safe', keg: 'keg', shaft: 'shaft', unique: 'e_star', giant: 'giant_ore', switch: 'switch_off' };
+export const LUCK: Record<string, string> = { ore: '횡재!', item: '보물이 숨어 있었다!', heal: '따뜻한 기운', torch: '횃불 꾸러미!', crystal: '수정이다!', mobs: '몬스터 둥지였다!', blast: '터진다! 피해!', gas: '독가스! 피해!', dark: '횃불이 꺼졌다!' };
 const FLOAT_S = 0.9;
 const BIND = '#C48BFF';
 const ELEMENTS: Record<string, string> = { none: '#FFF8E7', fire: '#FF8A2A', ice: '#9BE4FF', poison: '#B6E04A' };
-const GAINS: Record<string, [string, string]> = { ore: ['m_ore', '#FFD34D'], wood: ['m_wood', '#E0A868'], gel: ['m_gel', '#8BE08A'], crystal: ['m_crystal', '#D9A6FF'], torch: ['torch', '#FFB03A'] };
+const GAINS: Record<string, [string, string]> = { ore: ['m_ore', '#FFD34D'], wood: ['m_wood', '#E0A868'], gel: ['m_gel', '#8BE08A'], crystal: ['m_crystal', '#D9A6FF'], torch: ['torch', '#FFB03A'], lamp: ['backlamp', '#FFD34D'] };
 /** 머리 위에 뜨는 그림. 글을 읽지 않아도 무엇을 하는 중인지 보이게 한다 */
-const DOING: Record<string, string> = { chest: 'e_lock', safe: 'e_lock', junk: 'e_hand', bloom: 'e_hand', shaft: 'e_hand', hearth: 'e_fire', rescue: 'e_heal', free: 'e_hand' };
+const DOING: Record<string, string> = { chest: 'e_lock', safe: 'e_lock', junk: 'e_hand', bloom: 'e_hand', shaft: 'e_hand', hearth: 'e_fire', rescue: 'e_heal', free: 'e_hand', giant: 'e_gem', switch: 'e_hand', cart: 'e_cart', fort: 'e_fire' };
+/** 누르면 할 수 있는 일 */
+const NEAR_TEXT: Record<string, string> = { shaft: '뛰어내리기', bloom: '횃불로 따기', switch: '스위치 누르기', cart: '폭탄 싣기', cart_poor: '광석 4개 필요', fort: '방 접수하기', two: '모두 모여야 켜져요' };
+/** 옆모습이라 걷는 쪽을 바라보게 뒤집는 것과, 떠다니는 것 */
+const SIDEWAYS = ['hound', 'archer', 'skeleton', 'snowcap', 'ogre'], FLOATS = ['bat', 'wisp', 'jelly'];
+const FLASH_S = 0.1, STOP_S = 0.05, DROP_S = 0.16;
 /** 발밑 바닥마다 튀는 것 */
 const STEPS: Record<theme, string[]> = { cave: ['#8d6a4c', '#6b4e38'], ice: ['#E8FAFF', '#9BE4FF'], fire: ['#FF8A2A', '#FFD34D'], poison: ['#8fb04a', '#5d7a34'], moss: ['#7ec46a', '#4c8a4a'], water: ['#9be4ff', '#3b8fb0'], ruin: ['#b3a68f', '#7d7264'] };
 const GRAVITY = 26;
 const SPECKS_MAX = 220;
+const SAY_STEP = 25;
 export const screen_setting = { shake: read_setting('hanpan_mine_shake', true) };
 export const set_shake = (on: boolean) => { screen_setting.shake = on; write_setting('hanpan_mine_shake', on); };
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -33,6 +39,8 @@ interface body { x: number; y: number }
 /** z 는 바닥에서 뜬 높이(칸) */
 interface speck { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; color: string; age: number; life: number }
 interface floating { x: number; y: number; text: string; color: string; age: number; icon?: string; sum?: number }
+/** 위에서 떨어져 쌓이는 벽과 물건 */
+interface drop { x: number; y: number; id: string; age: number; wall: boolean }
 interface effect { x: number; y: number; x2: number; y2: number; r: number; color: string; age: number; life: number; line: boolean }
 
 const images = new Map<string, HTMLImageElement>();
@@ -42,8 +50,15 @@ function image(id: string, color = 0) {
     if (!img) { img = new Image(); img.src = draw(id, color); images.set(key, img); }
     return img;
 }
-function hero(look: string[], color: number) {
-    const url = draw_hero(look, color);
+/** 맞은 순간 하얗게 번쩍이는 모습 */
+const whites = new Map<string, HTMLCanvasElement>();
+function white(id: string) {
+    let c = whites.get(id);
+    if (!c) { c = paint(id); const g = c.getContext('2d')!; g.globalCompositeOperation = 'source-in'; g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, c.width, c.height); whites.set(id, c); }
+    return c;
+}
+function hero(look: string[], color: number, dress: string) {
+    const url = draw_hero(look, color, dress);
     let img = images.get(url);
     if (!img) { img = new Image(); img.src = url; images.set(url, img); }
     return img;
@@ -55,6 +70,14 @@ export class lantern_scene {
     crumble = 0;
     trail = new Map<string, body & { step: number }>();
     omen_at = 0;
+    /** 몬스터마다 맞은 지 얼마나 됐고 어느 쪽으로 밀렸는가 */
+    struck = new Map<number, { age: number; x: number; y: number; hard: boolean }>();
+    facing = new Map<number, boolean>();
+    /** 세게 맞힌 순간 세계가 잠깐 멎는다. 묵직함은 대부분 여기서 나온다 */
+    stop = 0;
+    hurt_at = 9;
+    drops: drop[] = [];
+    cut: { x: number; y: number; age: number } | null = null;
     beams: (() => void)[] = [];
     /** 벽 너머의 낌새를 소리로도 알린다 */
     on_omen: (sign: string) => void = () => {};
@@ -84,7 +107,7 @@ export class lantern_scene {
     }
     close() { cancelAnimationFrame(this.frame); }
 
-    reset(known: grid, view: lantern_view, you: string) { this.known = known; this.view = view; this.you = you; this.me = null; this.bodies.clear(); this.floats = []; this.effects = []; this.specks = []; this.trail.clear(); this.land.reset(known); this.land.learn([...view.regions, ...view.borders.map((b) => [b.key, b.theme] as [number, theme])]); this.mood = rgb(LOOKS[view.theme].dark); }
+    reset(known: grid, view: lantern_view, you: string) { this.known = known; this.view = view; this.you = you; this.me = null; this.bodies.clear(); this.floats = []; this.effects = []; this.specks = []; this.trail.clear(); this.struck.clear(); this.facing.clear(); this.drops = []; this.cut = null; this.land.reset(known); this.land.learn([...view.regions, ...view.borders.map((b) => [b.key, b.theme] as [number, theme])]); this.mood = rgb(LOOKS[view.theme].dark); }
 
     push(view: lantern_view, tiles: [number, number][]) {
         this.land.learn([...view.regions, ...view.borders.map((b) => [b.key, b.theme] as [number, theme])]);
@@ -111,6 +134,13 @@ export class lantern_scene {
         const mine = e.id === this.you, CURSE_POP = '변이!', line_from = (from: body, color: string) => this.effects.push({ x: from.x, y: from.y, x2: e.x, y2: e.y, r: 0, color, age: 0, life: 0.25, line: true });
         switch (e.e) {
             case 'hit': {
+                const from = this.me ?? e, d = Math.hypot(e.x - from.x, e.y - from.y) || 1, hard = e.k === 'weak' || e.n! >= 30;
+                if (e.m !== undefined) this.struck.set(e.m, { age: 0, x: (e.x - from.x) / d, y: (e.y - from.y) / d, hard });
+                if (e.k !== 'shield' && d < 6) {
+                    this.burst(e.x, e.y, hard ? 7 : 3, hard ? ['#FFD34D', '#FFF8E7', '#FF8A2A'] : ['#FFF8E7', '#FFD98A'], { speed: hard ? 5 : 3.5, up: 3, life: 0.28, z: 0.4 });
+                    const a = Math.random() * 3, r = hard ? 0.7 : 0.42; for (const turn of hard ? [0, 1.57] : [0]) this.effects.push({ x: e.x - Math.cos(a + turn) * r, y: e.y - Math.sin(a + turn) * r, x2: e.x + Math.cos(a + turn) * r, y2: e.y + Math.sin(a + turn) * r, r: 0, color: '#FFFFFF', age: 0, life: 0.09, line: true });
+                    if (d < 3) { this.stop = Math.max(this.stop, hard ? STOP_S * 1.6 : STOP_S * 0.7); this.shake = Math.max(this.shake, hard ? 0.14 : 0.05); }
+                }
                 // 여럿이 때리면 숫자가 쌓여 정작 볼 것을 가린다. 거의 동시에 난 것은 하나로 더한다
                 const same = this.floats.find((f) => f.sum && f.age < 0.25 && Math.hypot(f.x - e.x, f.y - e.y) < 1);
                 if (same) { same.sum! += e.n!; same.text = e.k === 'weak' ? `${same.sum}!` : String(same.sum); if (e.k === 'weak') same.color = '#FFD34D'; break; }
@@ -120,7 +150,21 @@ export class lantern_scene {
             case 'combo': pop(`${COMBOS[e.k as combo].name}!${e.n ? ' 협공' : ''}`, '#FFD34D'); ring(2.4, e.k === 'crush' ? '#FFB03A' : '#9BE4FF', 0.45); this.shake = 0.25; break;
             case 'break': this.burst(e.x, e.y, 8, this.rock(e.x, e.y), { speed: 2.6 }); break;
             case 'dig': this.burst(e.x, e.y, 2, this.rock(e.x, e.y), { speed: 1.6, up: 3 }); break;
-            case 'kill': this.burst(e.x, e.y, 9, ['#FFF8E7', '#8BE08A', '#58B368'], { speed: 3 }); break;
+            case 'kill': this.burst(e.x, e.y, 14, ['#FFF8E7', '#FFD98A', '#C9C3B4'], { speed: 4.5, up: 5 }); ring(0.9, '#FFF8E7', 0.18); if (this.me && Math.hypot(e.x - this.me.x, e.y - this.me.y) < 4) { this.stop = Math.max(this.stop, STOP_S * 1.4); this.shake = Math.max(this.shake, 0.12); } break;
+            case 'build': this.drops.push({ x: e.x, y: e.y, id: e.k!, age: -this.drops.length * 0.03, wall: e.k!.startsWith('wall') }); break;
+            case 'pulse': ring(e.n!, e.k === 'ice' ? '#9BE4FF' : '#FF8A2A', 0.3); break;
+            case 'thud': this.burst(e.x, e.y, 4, ['#FF8FD0', '#FFF8E7'], { speed: 2.5 }); this.shake = Math.max(this.shake, 0.08); break;
+            case 'spill': ring(3, '#FFD34D', 0.6); this.burst(e.x, e.y, 24, ['#FFD34D', '#FFF8E7', '#9BE4FF'], { speed: 5, up: 8 }); this.quake(0.35, 10); break;
+            case 'cart': this.burst(e.x, e.y, 8, ['#FFD34D', '#C9C3B4'], { speed: 2 }); break;
+            case 'load': pop('폭탄 실음', '#FFB03A'); break;
+            case 'fuse': pop('터진다!', '#FF8A76'); break;
+            case 'fort': ring(6, e.k === 'lost' ? '#8E8799' : '#FF8FD0', 0.9); this.quake(0.5, 20); break;
+            case 'wave': this.quake(0.45, 18); break;
+            case 'den': this.quake(0.8, 34); break;
+            case 'costume': pop('코스튬!', '#FF8FD0'); ring(2, '#FF8FD0', 0.7); this.burst(e.x, e.y, 18, ['#FF8FD0', '#FFD34D', '#9BE4FF', '#FFF8E7'], { speed: 3, up: 7, life: 1 }); break;
+            case 'lamp_on': ring(4, '#FFD98A', 0.6); break;
+            case 'lamp_out': pop('등불이 꺼졌다', '#8E8799'); break;
+            case 'scene': if (mine) this.cut = { x: e.x, y: e.y, age: 0 }; break;
             case 'unique': ring(3, '#FFD34D', 1); pop(`${def_of(e.k!).name}!`, '#FFD34D'); this.quake(0.35, 6); break;
             case 'claim': ring(1.6, '#FFD34D', 0.6); this.burst(e.x, e.y, 16, ['#FFD34D', '#FFF8E7'], { speed: 3, up: 6 }); break;
             case 'power': pop(def_of(e.k!).unique!.name, '#FFD34D'); ring(4, '#FFD34D', 0.7); this.quake(0.3, 8); break;
@@ -154,7 +198,7 @@ export class lantern_scene {
             case 'shield_up': ring(3, BIND, 0.7); this.shake = 0.5; break;
             case 'pillar': ring(1.6, BIND, 0.5); this.shake = 0.25; break;
             case 'stun': pop('쓰러졌다!', '#FFD34D'); ring(3, '#FFD34D', 0.6); this.shake = 0.5; break;
-            case 'hurt': pop(`-${e.n}`, '#FF6A55'); if (mine) this.shake = 0.18; break;
+            case 'hurt': pop(`-${e.n}`, '#FF6A55'); if (mine) { this.shake = 0.2; this.hurt_at = 0; this.stop = Math.max(this.stop, STOP_S); } this.burst(e.x, e.y, 5, ['#FF6A55', '#FFF8E7'], { speed: 3, life: 0.3, z: 0.4 }); break;
             case 'block': pop('막음', '#9BE4FF'); break;
             case 'gain': pop(`+${Math.round(e.n!)}`, GAINS[e.k!][1], GAINS[e.k!][0]); break;
             case 'heal': pop(`+${e.n}`, '#8BE08A'); break;
@@ -202,7 +246,10 @@ export class lantern_scene {
         g.fillStyle = LOOKS.cave.deep[0]; g.fillRect(0, 0, w, h);
         if (!v) return;
         this.move_me(dt);
-        const focus = this.me ?? v.camp;
+        // 내 걸음은 그대로 두고 나머지만 잠깐 멎는다. 조작까지 멎으면 묵직한 것이 아니라 버벅이는 것이 된다
+        if (this.stop > 0) { this.stop -= dt; dt *= 0.1; }
+        this.hurt_at += dt;
+        const focus = this.camera(dt, v);
         this.shake = Math.max(0, this.shake - dt);
         const jolt = screen_setting.shake && this.shake ? Math.sin(now * 90) * Math.min(3, 1 + this.shake * 3) : 0, bounce = jolt ? Math.round(Math.cos(now * 73) * Math.abs(jolt) * 0.6) : 0;
         const cx = Math.round(focus.x * T - w / 2 + jolt), cy = Math.round(focus.y * T - h / 2) + bounce;
@@ -217,6 +264,7 @@ export class lantern_scene {
             for (let k = 0; k < n * 4; k++) g.fillRect(x + 2 + Math.floor(noise(i, k + 20) * 12), y + 2 + Math.floor(noise(i, k + 40) * 12), 2, 1);
         }
 
+        for (const [i, way] of v.rails) { const x = (i % MAP_W) * T - cx, y = Math.floor(i / MAP_W) * T - cy; if (way) { g.save(); g.translate(x + 8, y + 8); g.rotate(Math.PI / 2); g.drawImage(image('rail'), -8, -8); g.restore(); } else g.drawImage(image('rail'), x, y); }
         for (const t of v.traps) { const p = px(t); g.globalAlpha = t.kind === 'spike' && !t.up ? 0.7 : 1; g.drawImage(image(`trap_${t.kind}`), p.x - 8, p.y - 8); g.globalAlpha = 1; }
         for (const t of v.plates) { const p = px(t); g.drawImage(image(t.on ? 'plate_on' : 'plate'), p.x - 8, p.y - 8); }
         for (const z of v.zones) this.zone(g, z, px, w, h);
@@ -229,6 +277,8 @@ export class lantern_scene {
         for (const f of v.finds) {
             if (f.kind === 'shaft') { const p = px(f); g.drawImage(image('shaft'), p.x - 16, p.y - 16); continue; }
             if (f.kind === 'unique') { this.pillar_of_light(g, f, px, now, things, v); continue; }
+            if (f.kind === 'giant') { const p = px(f), jolt = f.rate > 0 ? Math.round(Math.sin(now * 40)) : 0; things.push({ y: f.y, run: () => { this.shadow(g, p.x, p.y + 8, 11); g.drawImage(image('giant_ore'), p.x - 16 + jolt, p.y - 22, 32, 32); if (f.rate > 0) this.gauge(g, p.x, p.y - 28, f.rate, '#FFD34D'); } }); continue; }
+            if (f.kind === 'switch') { const p = px(f); things.push({ y: f.y, run: () => g.drawImage(image(f.item === 'on' ? 'switch_on' : 'switch_off'), p.x - 8, p.y - 10) }); continue; }
             const p = px(f), id = f.kind === 'mush' ? MUSH_ART[this.land.theme_at(Math.floor(f.x), Math.floor(f.y))] ?? 'mushroom_brown' : FIND_ART[f.kind];
             things.push({ y: f.y, run: () => { this.shadow(g, p.x, p.y + 5, 6); g.drawImage(image(id), p.x - 8, p.y - 9 + (f.kind === 'safe' && f.rate > 0 ? Math.round(Math.sin(now * 30)) : 0)); if (f.rate > 0) this.gauge(g, p.x, p.y - 15, f.rate, '#FFD34D'); } });
         }
@@ -239,13 +289,24 @@ export class lantern_scene {
             g.drawImage(image(`t_${o.kind}`), p.x - 8, p.y - 10 + (blink ? -1 : 0));
             if (blink) { g.fillStyle = 'rgba(255,90,40,.5)'; g.fillRect(p.x - 5, p.y - 6, 10, 10); }
         } }); }
+        for (const t of v.towers) { const p = px(t); things.push({ y: t.y, run: () => { this.shadow(g, p.x, p.y + 5, 7); g.drawImage(image(`tower_${t.kind}`), p.x - 8, p.y - 10); if (t.hp < t.max) this.gauge(g, p.x, p.y - 15, t.hp / t.max, '#7DF5E1'); } }); }
+        for (const c of v.carts) { const b = this.body_of(`c${c.id}`, c, dt), p = px(b), going = !!(c.dx || c.dy), jolt = going || c.fuse ? Math.round(Math.sin(now * 50)) : 0; things.push({ y: b.y, run: () => { this.shadow(g, p.x, p.y + 5, 7); g.drawImage(image(c.dy ? 'cart_up' : 'cart'), p.x - 8, p.y - 10 + jolt); for (let k = 0; k < c.cap; k++) { g.fillStyle = '#1B1410'; g.fillRect(p.x - c.cap * 2 + k * 4, p.y - 15, 4, 4); g.fillStyle = k < c.load ? '#FF6A55' : '#4A3340'; g.fillRect(p.x - c.cap * 2 + k * 4 + 1, p.y - 14, 2, 2); } if (c.hp < c.max) this.gauge(g, p.x, p.y + 8, c.hp / c.max, '#C9C3B4'); if (going) this.burst(b.x, b.y + 0.3, 1, ['#FFD34D', '#FF8A2A'], { speed: 1, up: 2, life: 0.25 }); } }); }
+        for (const f of v.forts) { const p = px(f), won = f.state === 'won', jolt = f.state === 'fight' ? Math.round(Math.sin(now * 5) * 1) : 0; if (won) continue; things.push({ y: f.y, run: () => { this.shadow(g, p.x, p.y + 8, 11); g.globalAlpha = f.cool ? 0.6 : 1; g.drawImage(image(f.state === 'fight' ? 'core' : 'core_dim'), p.x - 12, p.y - 16 + jolt); g.globalAlpha = 1; if (f.state === 'fight') this.gauge(g, p.x, p.y - 22, f.hp / f.max, '#FF8FD0'); } }); }
+        for (const c of v.gems) { const p = px(c), id = c.k === 'crystal' ? 'gem' : 'm_ore'; things.push({ y: c.y, run: () => g.drawImage(image(id), p.x - 5, Math.round(p.y - 6 + Math.sin(now * 5 + c.x * 3) * 1.5), 10, 10) }); }
         for (const o of v.mobs) {
             if (o.kind === 'pillar') { const p = px(o); things.push({ y: o.y, run: () => this.pillar(g, p.x, p.y) }); continue; }
-            const b = this.body_of(`m${o.id}`, o, dt), p = px(b), boss = o.kind.startsWith('boss_'), size = o.kind === 'boss_warden' ? 64 : boss ? 48 : 16;
-            const hop = o.frozen ? 0 : o.kind === 'bat' ? Math.sin(now * 12 + o.id) * 2 - 3 : o.kind === 'golem' || o.kind === 'boss_furnace' ? -Math.abs(Math.sin(now * 4 + o.id)) : o.awake ? -Math.abs(Math.sin(now * 7 + o.id)) * 3 : 0;
+            const b = this.body_of(`m${o.id}`, o, dt), p = px(b), boss = o.kind.startsWith('boss_'), size = o.kind === 'boss_warden' ? 64 : boss ? 48 : o.kind === 'ogre' ? 32 : 16;
+            const hop = o.frozen ? 0 : FLOATS.includes(o.kind) ? Math.sin(now * 12 + o.id) * 2 - 3 : o.kind === 'golem' || o.kind === 'boss_furnace' ? -Math.abs(Math.sin(now * 4 + o.id)) : o.awake ? -Math.abs(Math.sin(now * 7 + o.id)) * 3 : 0;
+            const hit = this.struck.get(o.id), k = hit ? Math.max(0, 1 - hit.age / 0.16) : 0, art = o.kind === 'boss_warden' && o.phase > 1 ? `boss_warden_${o.phase}` : o.kind;
+            if (hit && (hit.age += dt) > 0.3) this.struck.delete(o.id);
+            if (Math.abs(o.x - b.x) > 0.03) this.facing.set(o.id, o.x < b.x);
+            const flip = SIDEWAYS.includes(o.kind) && this.facing.get(o.id) ? -1 : 1, kick = boss ? 2 : hit?.hard ? 7 : 4;
             things.push({ y: b.y, run: () => {
-                this.shadow(g, p.x, p.y + 5, boss ? 16 : 5);
-                g.drawImage(image(o.kind === 'boss_warden' && o.phase > 1 ? `boss_warden_${o.phase}` : o.kind), p.x - size / 2, Math.round(p.y + 7 - size + hop), size, size);
+                this.shadow(g, p.x, p.y + 5, boss ? 16 : o.kind === 'ogre' ? 11 : 5);
+                // 맞은 쪽으로 밀리며 납작해졌다가 돌아온다
+                g.save(); g.translate(Math.round(p.x + (hit ? hit.x * k * kick : 0)), Math.round(p.y + 7 + (hit ? hit.y * k * kick : 0))); g.scale(flip * (1 + k * 0.22), 1 - k * 0.18);
+                g.drawImage(hit && hit.age < FLASH_S ? white(art) : image(art), -size / 2, Math.round(hop - size), size, size); g.restore();
+                if (o.slow && !o.frozen) { g.fillStyle = 'rgba(155,228,255,.3)'; g.fillRect(p.x - size / 2 + 2, p.y + 7 - size, size - 4, size); }
                 if (o.frozen) { g.fillStyle = 'rgba(155,228,255,.55)'; g.fillRect(p.x - size / 2 + 1, p.y + 7 - size, size - 2, size); }
                 if (!boss && o.hp < o.max) this.gauge(g, p.x, p.y - 13, o.hp / o.max, '#FF6A55');
             } });
@@ -261,6 +322,14 @@ export class lantern_scene {
         this.darken(g, w, h, cx, cy, now, dt);
         this.rubble(g, px, w, h, dt);
         this.signs(g, v, px, now, w, h);
+        for (const f of v.forts) if (f.state === 'fight' && f.left) { const p = px(f); this.label(g, `${f.wave + 1}번째 무리까지 ${f.left}초`, p.x, p.y - 27, '#FF8FD0'); }
+        for (const o of this.drops) {
+            o.age += dt; if (o.age < 0) continue;
+            const p = px(o), k = Math.min(1, o.age / DROP_S);
+            if (k < 1) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(p.x - 8, p.y - 8, 16, 16); g.drawImage(image(o.id), p.x - 8, Math.round(p.y - 8 - (1 - k * k) * 44)); }
+            else { this.burst(o.x, o.y + 0.4, 7, this.rock(o.x, o.y), { speed: 3, up: 2, life: 0.35 }); this.shake = Math.max(this.shake, 0.12); o.age = 99; }
+        }
+        this.drops = this.drops.filter((o) => o.age < 9);
         for (const b of v.shots) {
             const p = px(b), len = Math.hypot(b.vx, b.vy) || 1, color = b.mine && b.element === 'none' ? '#FFE97A' : ELEMENTS[b.element];
             // 꼬리를 남겨야 어디서 어디로 가는지 한 장면만 봐도 보인다
@@ -286,15 +355,39 @@ export class lantern_scene {
             g.fillStyle = rate < 0.3 ? (Math.sin(now * 12) > 0 ? '#FFFFFF' : '#FF3B2F') : rate < 0.6 ? '#FFB03A' : '#5FD873'; g.fillRect(p.x - wide / 2, p.y + 10, Math.round(wide * rate), me ? 3 : 2);
             if (m.shield) { g.fillStyle = '#9BE4FF'; g.fillRect(p.x - wide / 2, p.y + 9, Math.min(wide, Math.round(wide * m.shield / 50)), 1); }
         }
-        for (const m of v.miners) if (!m.away && m.status !== 'dead') this.bubble(g, v, m, px(this.bodies.get(m.id) ?? m), now);
+        for (const m of v.miners) if (!m.away && m.status !== 'dead' && !m.mood) this.bubble(g, v, m, px(this.bodies.get(m.id) ?? m), now);
         g.font = '8px Galmuri7'; g.textAlign = 'center';
         for (const m of v.miners) {
             if (m.away || m.id === this.you) continue;
             const p = px(this.bodies.get(m.id) ?? m);
             this.label(g, m.name, p.x, p.y - 17, COLORS[m.color][0]);
         }
+        // 말은 이름보다 위에 그리고, 붙어 선 사람끼리 겹치면 위로 쌓는다. 가려진 말은 안 한 말과 같다
+        const said: number[][] = [];
+        for (const m of v.miners) if (!m.away && m.mood && m.status !== 'dead') this.face(g, m, px(this.bodies.get(m.id) ?? m), now, said);
+        g.textAlign = 'center';
+        if (v.goal && !this.cut) this.goal(g, v.goal, px, now, w, h);
+        if (this.hurt_at < 0.22) { g.fillStyle = `rgba(255,40,30,${0.32 * (1 - this.hurt_at / 0.22)})`; g.fillRect(0, 0, w, h); }
         for (const f of this.floats) { f.age += dt; const p = px(f), y = Math.round(p.y - 8 - f.age * 16); if (f.icon && has_sprite(f.icon)) g.drawImage(image(f.icon), p.x - 16, y - 9, 12, 12); this.label(g, f.text, p.x + (f.icon ? 4 : 0), y, f.color); }
         this.floats = this.floats.filter((f) => f.age < FLOAT_S);
+    }
+
+    /** 탐지기나 스위치가 드러낸 방으로 카메라가 다녀온다. 그동안 규칙이 나를 지켜 준다 */
+    camera(dt: number, v: lantern_view): body {
+        const me = this.me ?? v.camp, c = this.cut;
+        if (!c) return me;
+        if ((c.age += dt) >= SCENE_S) { this.cut = null; return me; }
+        const go = 0.9, k = Math.min(1, c.age / go, (SCENE_S - c.age) / go), ease = k * k * (3 - 2 * k);
+        return { x: me.x + (c.x - me.x) * ease, y: me.y + (c.y - me.y) * ease };
+    }
+    skip_cut() { if (!this.cut || this.cut.age > SCENE_S - 0.9) return false; this.cut.age = SCENE_S - 0.9; return true; }
+
+    /** 목표까지의 방향과 거리. 화면 밖이면 가장자리에 붙는다 */
+    goal(g: CanvasRenderingContext2D, to: { x: number; y: number; name: string }, px: (p: body) => body, now: number, w: number, h: number) {
+        const p = px(to), x = Math.min(w - 46, Math.max(46, p.x)), y = Math.min(h - 84, Math.max(70, p.y)), me = this.me ?? to, a = Math.atan2(p.y - y, p.x - x), out = x !== p.x || y !== p.y;
+        g.save(); g.translate(x, y); if (out) g.rotate(a); else g.rotate(Math.PI / 2); g.translate(Math.round(Math.sin(now * 5) * 2), 0);
+        g.fillStyle = '#1B1410'; g.fillRect(4, -6, 12, 12); g.fillStyle = '#7DF5E1'; for (let k = 0; k < 5; k++) g.fillRect(5 + k * 2, k - 5, 2, 10 - k * 2); g.restore();
+        this.label(g, `${to.name} ${Math.round(Math.hypot(to.x - me.x, to.y - me.y))}칸`, x, y - 11, '#7DF5E1');
     }
 
     /** 어둠에 묻히면 안 되는 것들. 반짝임은 안 보이는 벽 속에서도 보여야 유혹이 된다 */
@@ -330,15 +423,17 @@ export class lantern_scene {
         const bait = v.boss?.chase && v.miners.find((m) => m.id === v.boss!.chase);
         if (at && bait) { const p = px(this.bodies.get(bait.id) ?? bait); this.dashes(g, { x: at.x, y: at.y - 8 }, p, '#FF5A3A', now); this.label(g, '쫓기는 중', p.x, p.y + 25, '#FF8A76'); }
         for (const m of v.miners) {
-            if (m.away || m.status === 'dead' || (!m.held && m.status === 'ok')) continue;
+            const word = SAYS.find((w) => w.id === m.mood && w.loud), calls = m.status === 'ok' && !m.held && (word || (m.alarm && m.id !== this.you));
+            if (m.away || m.status === 'dead' || (!m.held && m.status === 'ok' && !calls)) continue;
             const p = px(this.bodies.get(m.id) ?? m), right = w;
             if (m.id !== this.you && (p.x < 8 || p.y < 8 || p.x > right - 8 || p.y > h - 8)) {
                 // 화면 밖이면 어느 쪽인지라도 알아야 늦기 전에 간다
                 const x = Math.min(right - 40, Math.max(40, p.x)), y = Math.min(h - 60, Math.max(44, p.y)), a = Math.atan2(p.y - y, p.x - x);
                 g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#1B1410'; g.fillRect(4, -5, 10, 10); g.fillStyle = '#FF6A55'; for (let k = 0; k < 4; k++) g.fillRect(5 + k * 2, k - 4, 2, 8 - k * 2); g.restore();
-                this.label(g, `${m.name} ${m.held ? '붙잡힘' : `${m.bleed}초`}`, x, y - 9, '#FF8A76');
+                this.label(g, `${m.name} ${word ? word.text : m.held ? '붙잡힘' : m.alarm && m.status === 'ok' ? 'HP 위험!' : `${m.bleed}초`}`, x, y - 9, '#FF8A76');
                 continue;
             }
+            if (calls) continue;
             if (m.status === 'down') { this.label(g, `${m.bleed}초`, p.x, p.y + 20, '#FF8A76'); continue; }
             if (m.snared) g.drawImage(image('trap_snare_shut'), p.x - 8, p.y - 3);
             else for (let k = -6; k <= 6; k += 4) { g.fillStyle = '#1B1410'; g.fillRect(p.x + k - 1, p.y - 13, 3, 21); g.fillStyle = BIND; g.fillRect(p.x + k, p.y - 12, 1, 19); }
@@ -445,7 +540,8 @@ export class lantern_scene {
         else if (m.doing) { icon = DOING[m.doing.kind] ?? 'e_hand'; rate = Math.min(1, m.doing.rate); }
         else if (!m.safe) { icon = 'e_dark'; if (Math.sin(now * 9) < -0.4) return; }
         else if (mine && m.hp < m.max * 0.3) { icon = 'e_heal'; text = 'R'; if (Math.sin(now * 7) < -0.4) return; }
-        else if (mine && self?.near) { icon = 'e_key'; text = self.near === 'shaft' ? '뛰어내리기' : '횃불로 따기'; }
+        else if (mine && self?.near) { icon = 'e_key'; text = NEAR_TEXT[self.near] ?? ''; if (self.near === 'two') icon = 'e_two'; }
+        else if (!mine && m.alarm) { icon = 'e_help'; if (Math.sin(now * 10) < -0.5) return; }
         else if (mine && boss?.shield) { text = '기둥을 부숴!'; color = BIND; }
         else if (mine && boss?.stun) { text = '지금!'; color = '#FFD34D'; }
         else if (mine && self?.tired) { icon = 'e_tired'; }
@@ -458,6 +554,23 @@ export class lantern_scene {
         if (rate) { g.fillStyle = '#FFB03A'; g.fillRect(x, y + 16 - Math.round(rate * 16), wide, Math.round(rate * 16)); }
         if (icon) g.drawImage(image(icon), x + 1, y);
         if (text) { g.fillStyle = icon ? '#1B1410' : color; g.fillText(text, x + (icon ? 17 : 4), y + 11); }
+        g.textAlign = 'center';
+    }
+
+    /** 동료가 고른 표정과 말. 하는 일을 알리는 작은 말풍선보다 크고 통통 튄다 */
+    face(g: CanvasRenderingContext2D, m: lantern_view['miners'][number], p: body, now: number, said: number[][]) {
+        const w = SAYS.find((x) => x.id === m.mood);
+        if (!w) return;
+        g.font = '8px Galmuri7'; g.textAlign = 'left';
+        const wide = Math.ceil(g.measureText(w.text).width) + 30, x = Math.round(p.x - wide / 2), hop = Math.round(Math.abs(Math.sin(now * 6)) * 3), hot = !!w.loud && Math.sin(now * 14) > 0;
+        let top = Math.round(p.y - 46);
+        for (let hit = said[0]; hit; top = hit ? hit[2] - SAY_STEP : top) hit = said.find((b) => x - 4 < b[1] && b[0] < x + wide + 4 && Math.abs(b[2] - top) < SAY_STEP)!;
+        const stacked = top !== Math.round(p.y - 46);
+        said.push([x, x + wide, top]);
+        const y = top - hop;
+        g.fillStyle = hot ? '#FF5A3A' : '#1B1410'; g.fillRect(x - 2, y - 2, wide + 4, 24); if (!stacked) { g.fillRect(p.x - 3, y + 22, 7, 2); g.fillRect(p.x - 1, y + 24, 3, 2); }
+        g.fillStyle = '#F4E6CC'; g.fillRect(x, y, wide, 20); g.fillStyle = COLORS[m.color][0]; g.fillRect(x, y + 18, wide, 2);
+        g.drawImage(image(`f_${w.id}`), x + 3, y + 1); g.fillStyle = '#1B1410'; g.fillText(w.text, x + 23, y + 13);
         g.textAlign = 'center';
     }
 
@@ -486,14 +599,19 @@ export class lantern_scene {
         const [immune, veil, haste, sun] = m.glow;
         if (immune) { g.strokeStyle = '#FFD34D'; g.globalAlpha = 0.6 + Math.sin(now * 9) * 0.3; g.lineWidth = 2; g.beginPath(); g.arc(0, -3, 13, 0, 7); g.stroke(); g.globalAlpha = 1; }
         if (sun) { g.fillStyle = 'rgba(255,240,170,.35)'; g.beginPath(); g.arc(0, -3, 16 + Math.sin(now * 4) * 2, 0, 7); g.fill(); }
-        if ((haste || m.run) && m.moving) { g.globalAlpha = 0.3; for (const k of [1, 2]) g.drawImage(hero(m.look, m.color), -8 - Math.round(m.fx * k * 4), 6 - HERO_H - Math.round(m.fy * k * 4)); g.globalAlpha = 1; }
+        if ((haste || m.run) && m.moving) { g.globalAlpha = 0.3; for (const k of [1, 2]) g.drawImage(hero(m.look, m.color, m.dress), -8 - Math.round(m.fx * k * 4), 6 - HERO_H - Math.round(m.fy * k * 4)); g.globalAlpha = 1; }
         if (veil) g.globalAlpha = 0.45;
         this.shadow(g, 0, 6, 5);
         // 옷을 갈아입으면 몸 색이 바뀌므로 발밑의 색으로 누구인지 알린다
         g.fillStyle = COLORS[m.color][0]; g.fillRect(-6, 6, 12, 1);
+        // 표정마다 몸짓도 다르다
+        const dance = m.mood === 'dance', hop = ['joy', 'laugh', 'wow', 'love', 'come'].includes(m.mood) ? Math.round(Math.abs(Math.sin(now * 9)) * -5) : 0, sway = dance ? Math.round(Math.sin(now * 10) * 3) : m.mood === 'angry' ? Math.round(Math.sin(now * 45)) : 0;
+        if (sway || hop) g.translate(sway, hop);
+        if (m.mood === 'sad' || m.mood === 'sorry' || m.mood === 'thanks') g.rotate(0.14 * (m.fx < 0 ? -1 : 1));
         const bob = m.moving ? Math.round(Math.abs(Math.sin(now * 11)) * -2) : 0;
-        if (m.fx < 0) g.scale(-1, 1);
-        g.drawImage(hero(m.look, m.color), -8, 6 - HERO_H + bob);
+        if (dance ? Math.sin(now * 5) < 0 : m.fx < 0) g.scale(-1, 1);
+        if (m.lamp) { g.drawImage(image('backlamp'), -13, -9 + bob, 12, 12); if (m.lamp < 0.15 && Math.sin(now * 12) > 0) { g.fillStyle = '#FF5A3A'; g.fillRect(-9, -11 + bob, 3, 2); } }
+        g.drawImage(hero(m.look, m.color, m.dress), -8, 6 - HERO_H + bob);
         if (m.venom) { g.fillStyle = 'rgba(160,220,60,.35)'; g.fillRect(-5, -8 + bob, 10, 13); }
         if (m.chill) { g.fillStyle = 'rgba(155,228,255,.4)'; g.fillRect(-5, -8 + bob, 10, 13); }
         const swing = m.swing > 0 ? m.swing / 0.35 : 0;
@@ -518,7 +636,7 @@ export class lantern_scene {
             ...v.finds.filter((f) => f.kind === 'bloom').map((f) => ({ x: f.x, y: f.y, r: BLOOM_LIGHT, warm: 0.8, tint: 0 })), ...v.finds.filter((f) => f.kind === 'unique').map((f) => ({ x: f.x, y: f.y, r: 3, warm: 1, tint: 0 })),
             ...v.props.filter((p) => p.kind === 'flare').map((p) => ({ x: p.x, y: p.y, r: LIGHT_FLARE, warm: 1, tint: 0 })),
             ...v.shots.map((b) => ({ x: b.x, y: b.y, r: b.mine ? LIGHT_SHOT : 1.4, warm: 0, tint: 0 })), ...v.zones.flatMap((z) => (z.safe ?? []).map((c) => ({ ...c, r: 2.4, warm: 1, tint: 0 }))),
-            ...v.miners.filter((m) => m.status !== 'dead' && !m.away).map((m) => ({ ...(this.bodies.get(m.id) ?? m), r: m.glow[3] ? 11 : m.status === 'down' ? 2 : m.light, warm: m.glow[3] ? 1 : m.merged ? 0.8 : 0, tint: 0 }))];
+            ...v.miners.filter((m) => m.status !== 'dead' && !m.away).map((m) => ({ ...(this.bodies.get(m.id) ?? m), r: m.glow[3] ? 11 : m.status === 'down' ? 2 : m.light, warm: m.glow[3] ? 1 : m.merged || m.lamp ? 0.8 : 0, tint: 0 })), ...v.forts.filter((f) => f.state === 'fight').map((f) => ({ x: f.x, y: f.y, r: FORT_LIGHT, warm: 1, tint: 1 })), ...v.towers.map((t) => ({ x: t.x, y: t.y, r: 1.8, warm: 0, tint: 0 })), ...v.gems.map((c) => ({ x: c.x, y: c.y, r: 0.9, warm: 0, tint: 0 })), ...(this.cut ? [{ x: this.cut.x, y: this.cut.y, r: 11, warm: 0, tint: 0 }] : [])];
         for (const o of v.hearths) if (!o.lit && o.progress) lights.push({ x: o.x, y: o.y, r: Math.round(2 + o.progress * 2), warm: 1, tint: 0 });
         const shown = lights.filter((l) => { const r = l.r * T * 1.5; return l.x * T - cx > -r && l.y * T - cy > -r && l.x * T - cx < w + r && l.y * T - cy < h + r; });
         const lift = (l: { x: number; y: number; r: number }, safe: boolean) => { const m = light_mask(l.r, safe); s.drawImage(m, Math.round(l.x * T - cx - m.width / 2), Math.round(l.y * T - cy - m.height / 2)); };
@@ -560,8 +678,8 @@ export class lantern_scene {
 
 /** 지도가 끝이 없으니 내 둘레만 보여 준다 */
 export const MINI_W = 72, MINI_H = 52;
-const MINI_COLORS: Record<number, string> = { [FLOOR]: '#8d7468', [ORE]: '#FFD34D', [WOOD]: '#C08A4E', [CRYSTAL]: '#D9A6FF', [GLOOM]: GLINT, [BEDROCK]: '#3b384b', [ODD]: '#FF8FB4', [FOSSIL]: '#FFF8E7', [ROOT]: '#8A5A2B', [NEST]: '#58B368', [LAMP]: '#B9F0FF', [SEAL]: '#A06CD5' };
-const SIGN_ART: Record<string, [string, string]> = { boss: ['!', '#FF5A3A'], nest: ['!', '#FFB03A'], hoard: ['$', '#FFD34D'], calm: ['+', '#8BE08A'] };
+const MINI_COLORS: Record<number, string> = { [FLOOR]: '#8d7468', [ORE]: '#FFD34D', [WOOD]: '#C08A4E', [CRYSTAL]: '#D9A6FF', [GLOOM]: GLINT, [BEDROCK]: '#3b384b', [ODD]: '#FF8FB4', [FOSSIL]: '#FFF8E7', [ROOT]: '#8A5A2B', [NEST]: '#58B368', [LAMP]: '#B9F0FF', [SEAL]: '#A06CD5', [WALL_1]: '#C08A4E', [WALL_1 + 1]: '#C9C3B4', [WALL_1 + 2]: '#7FB2FF' };
+const SIGN_ART: Record<string, [string, string]> = { boss: ['!', '#FF5A3A'], nest: ['!', '#FFB03A'], hoard: ['$', '#FFD34D'], calm: ['+', '#8BE08A'], fort: ['F', '#FF8FD0'] };
 export function draw_minimap(c: HTMLCanvasElement, land: ground, v: lantern_view, you: string) {
     const g = c.getContext('2d')!, me = v.miners.find((m) => m.id === you) ?? v.camp, top = Math.floor(me.y - MINI_H / 2), left = Math.floor(me.x - MINI_W / 2);
     g.clearRect(0, 0, MINI_W, MINI_H);
@@ -574,6 +692,10 @@ export function draw_minimap(c: HTMLCanvasElement, land: ground, v: lantern_view
     for (const f of v.finds) { if (f.kind === 'safe') { dot(f, '#FFF8E7', 2); dot(f, '#7D7A78'); } if (f.kind === 'unique') dot(f, '#FFD34D', 3); if (f.kind === 'shaft') { dot(f, '#FFF8E7', 3); dot(f, '#000', 2); } }
     for (const p of v.plates) dot(p, '#B9F0FF');
     for (const t of v.tombs) dot(t, '#C9C3B4');
+    for (const f of v.forts) dot(f, '#FF8FD0', 3);
+    for (const c of v.carts) dot(c, '#FF8A2A', 2);
+    for (const t of v.towers) dot(t, '#7DF5E1');
+    if (v.goal) dot({ x: Math.max(left + 2, Math.min(left + MINI_W - 3, v.goal.x)), y: Math.max(top + 2, Math.min(top + MINI_H - 3, v.goal.y)) }, '#7DF5E1', 3);
     for (const o of v.mobs) if (o.kind === 'pillar') dot(o, BIND, 2);
     g.font = '8px Galmuri7'; g.textAlign = 'center';
     for (const b of v.borders) { const at = room_spot(b.key), s = SIGN_ART[b.sign]; if (!s) continue; g.fillStyle = s[1]; g.fillText(s[0], Math.max(4, Math.min(MINI_W - 4, at.x + 8 - left)), Math.max(8, Math.min(MINI_H - 2, at.y + 11 - top))); }

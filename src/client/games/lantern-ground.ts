@@ -1,5 +1,5 @@
 /** 바닥과 벽, 장식, 불빛 무늬. 칸은 한 번만 구워 두고 바뀐 칸만 다시 굽는다. 매번 그리면 장식이 늘수록 느려진다 */
-import { BEDROCK, CRYSTAL, FLOOR, FOSSIL, GLOOM, LAMP, MAP_W, NEST, ODD, ORE, ROOT, ROOM, SEAL, UNKNOWN, WOOD, grid, room_of, type theme } from '../../shared/lantern.ts';
+import { BEDROCK, CRYSTAL, FLOOR, FOSSIL, GLOOM, LAMP, MAP_W, NEST, ODD, ORE, ROOT, ROOM, SEAL, UNKNOWN, WALL_1, WOOD, grid, room_of, type theme } from '../../shared/lantern.ts';
 import sprites from '../sprites.json';
 import { paint } from '../sprite.tsx';
 import decor from '../lantern-decor.json';
@@ -13,7 +13,7 @@ export const LOOKS = decor.looks as Record<theme, look>;
 const MINIS = decor.minis as unknown as Record<string, { art: string[]; sway?: boolean; glow?: [number, number] }>;
 const RULES = decor.rules as unknown as Record<theme, { floor: [string, 'corner' | 'side' | 'lump' | 'any', number][]; wall: [string, number][] }>;
 /** 벽 윗면에 얹는 무늬. 앞면을 그리면 위아래 색이 갈라져 보여 앞면은 생략한다 */
-const INLAY: Record<number, string> = { [ODD]: 'odd', [FOSSIL]: 'fossil', [ROOT]: 'root', [NEST]: 'nest', [LAMP]: 'lamp' };
+const INLAY: Record<number, string> = { [ODD]: 'odd', [FOSSIL]: 'fossil', [ROOT]: 'root', [NEST]: 'nest', [LAMP]: 'lamp', [WALL_1]: 'wall_1', [WALL_1 + 1]: 'wall_2', [WALL_1 + 2]: 'wall_3' };
 const CHUNK = 16;
 const CHUNK_MAX = 60;
 /** 너무 멀리 지나온 지도는 잊는다 */
@@ -178,6 +178,8 @@ export class ground {
         if (open(-MAP_W)) box(rim, 0, 0, T, 1); if (open(-1)) box(rim, 0, 0, 1, T); if (open(1)) box(rim, 15, 0, 1, T);
         // 모서리를 2픽셀 깎아 네모 상자로 보이지 않게 한다
         for (const [dx, dy, ox, oy] of [[-1, -1, 0, 0], [1, -1, 1, 0], [-1, 1, 0, 1], [1, 1, 1, 1]]) if (open(dx) && open(dy * MAP_W) && open(dx + dy * MAP_W)) { box(c.floor[1], ox * 14, oy * 15, 2, 1); box(c.floor[1], ox * 15, oy * 14, 1, 2); }
+        // 사람이 쌓은 벽은 테마와 상관없이 같은 모양이라 어디를 막았는지 바로 보인다
+        if (t >= WALL_1) { g.drawImage(inlay(INLAY[t]), x, y); return; }
         const next = rock ? null : this.beyond(tx, ty);
         if (next && !INLAY[t] && t !== WOOD && t !== CRYSTAL && t !== GLOOM) {
             // 가장자리에 가까울수록 너머의 흙과 빛이 많이 배어 나온다

@@ -2,6 +2,8 @@ import type { ComponentChildren } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 import { read_setting, sound, toggle_sound, write_setting } from '../local.ts';
 import { music_setting, sfx, toggle_music } from '../lantern-audio.ts';
+import { SAYS } from '../../shared/lantern.ts';
+import { Sprite } from '../sprite.tsx';
 import { screen_setting, set_shake } from './lantern-draw.ts';
 
 const PLACE_KEY = 'hanpan_mine_windows';
@@ -28,7 +30,7 @@ export function Window({ id, title, width, close, children }: { id: string; titl
 const AUTO_KEY = 'hanpan_mine_auto';
 export interface auto { fight: boolean; use: boolean }
 export const read_auto = () => read_setting<auto>(AUTO_KEY, { fight: true, use: true });
-export const KEYS: [string, string][] = [['W A S D', '이동'], ['Shift', '달리기'], ['스페이스', '공격·채굴'], ['E', '꽃 따기·뛰어내리기'], ['Q', '횃불 놓기'], ['T', '횃불 종류'], ['R', '물약'], ['1 2 3', '스킬'], ['F', '유니크'], ['Z X C', '장비 세트'], ['I', '가방'], ['Esc', '설정']];
+export const KEYS: [string, string][] = [['W A S D', '이동'], ['Shift', '달리기'], ['스페이스', '공격·채굴'], ['E', '꽃·수직굴·스위치·수레·접수방'], ['Q', '횃불 놓기'], ['T', '횃불 종류'], ['R', '물약'], ['1 2 3', '스킬'], ['F', '유니크'], ['G', '등불 메기'], ['V', '짓기'], ['B', '지을 것 고르기'], ['4~9', '빠른 말'], ['Enter', '말하기와 기록'], ['Z X C', '장비 세트'], ['I', '가방'], ['Esc', '설정']];
 
 export function Settings({ close, auto, set_auto, host, finish, relearn }: { close: () => void; auto: auto; set_auto: (a: auto) => void; host: boolean; finish: () => void; relearn: () => void }) {
     const [, redraw] = useState(0), [sure, set_sure] = useState(false), [told, set_told] = useState(false);
@@ -47,5 +49,19 @@ export function Settings({ close, auto, set_auto, host, finish, relearn }: { clo
         </div>
         {host && (sure ? <div class="mine_warn"><p>이 광산을 마치면 장비와 지도가 사라져요. 도감 보너스와 광석 일부만 남아요.</p><div class="row"><button class="btn" onClick={() => { finish(); close(); }}>네, 마칠게요</button><button class="btn line" onClick={() => set_sure(false)}>계속 할래요</button></div></div>
             : <button class="btn line" onClick={() => set_sure(true)}>이 광산 마치고 새로 시작</button>)}
+    </Window>;
+}
+
+/** 한 줄 기록. 시각과 이름이 함께 있어야 멀리 있던 사람도 무슨 일이 있었는지 안다 */
+export interface line { key: number; at: string; ms: number; name: string; color: string; text: string; icon?: string; tone: '' | 'good' | 'bad' | 'call' }
+export const Line = ({ x }: { x: line }) => <li class={`is_${x.tone || 'plain'}`}><time>{x.at}</time>{x.icon && <Sprite id={x.icon} size={20} />}<span>{x.name && <b style={{ color: x.color }}>{x.name}</b>} {x.text}</span></li>;
+
+/** 준비된 말과 지난 기록 */
+export function Talk({ log, say, close }: { log: line[]; say: (n: number) => void; close: () => void }) {
+    const list = useRef<HTMLUListElement>(null);
+    const end = (el: HTMLUListElement | null) => { list.current = el; if (el) el.scrollTop = el.scrollHeight; };
+    return <Window id="talk" title="말하기와 기록" width={520} close={close}>
+        <div class="mine_says">{SAYS.map((w, n) => <button key={w.id} class={w.loud ? 'is_loud' : ''} onClick={() => { say(n); close(); }}><Sprite id={`f_${w.id}`} size={32} /><span>{w.text}</span>{w.key && <kbd>{w.key}</kbd>}</button>)}</div>
+        <ul class="mine_log is_full" ref={end}>{log.length ? log.map((x) => <Line key={x.key} x={x} />) : <li>아직 아무 일도 없었어요.</li>}</ul>
     </Window>;
 }
