@@ -1,4 +1,4 @@
-import { CRYSTAL, DIRT, FLOOR, GLOOM, MAP_H, MAP_W, ORE, TICK_HZ, UNKNOWN, WOOD, clear_line, create_lantern, give_item, input_lantern, tick_lantern, tile_at, view_cooldowns, view_gear, view_lantern, type boss_kind, type gear_view, type lantern_view } from '../src/shared/lantern.ts';
+import { CRYSTAL, DIRT, FLOOR, GLOOM, MAP_H, MAP_W, ORE, SMASH, TICK_HZ, UNKNOWN, WOOD, clear_line, create_lantern, give_item, input_lantern, tick_lantern, tile_at, view_cooldowns, view_gear, view_lantern, type boss_kind, type gear_view, type lantern_view } from '../src/shared/lantern.ts';
 import { SLOTS, def_of, roll_item, upgrade_cost } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 
@@ -7,8 +7,8 @@ import { make_players, seeded } from './helpers.ts';
  * close: 앞사람을 따라 붙어 다닌다. 아니면 서로 기다리지 않는다. 단서가 같아서 이때도 길은 자주 겹친다.
  */
 const HINT: Record<string, [number, number]> = { 동쪽: [1, 0], 남동쪽: [1, 1], 남쪽: [0, 1], 남서쪽: [-1, 1], 서쪽: [-1, 0], 북서쪽: [-1, -1], 북쪽: [0, -1], 북동쪽: [1, -1] };
-export type memory = Record<string, { x: number; y: number }> & { waited?: any; rest?: any; hunt?: any; floor?: any };
-const WAIT_TICKS = 25, REST_TICKS = 300, HUNT_TICKS = 450;
+export type memory = Record<string, { x: number; y: number }> & { waited?: any; rest?: any; hunt?: any; prize?: any; loot?: any; floor?: any };
+const WAIT_TICKS = 25, REST_TICKS = 300, HUNT_TICKS = 450, LOOT_TICKS = 600;
 
 /** 붙어 있으면 안전할 뿐 회복은 안 된다. 회복은 횃불이나 모닥불 곁에서만 된다 */
 const is_warm = (v: lantern_view, known: number[], me: { x: number; y: number }) => [v.camp, ...v.torches].some((t) => Math.hypot(t.x - me.x, t.y - me.y) < 4 && clear_line(known, t, me));
@@ -61,16 +61,24 @@ export function bot_keys(v: lantern_view, known: number[], id: string, close: bo
     if (pillar) return far(pillar) < 1.5 ? { ...stop, attack: true } : { ...stop, ...route(known, me, pillar) };
     // 모서리 너머에 있는 놈은 휘둘러도 안 닿는다
     if (foes.length && far(foes[0]) < reach && clear_line(known, me, foes[0])) return { ...stop, attack: true };
+    if (v.finds.some((f) => SMASH.includes(f.kind) && far(f) < 1.2 && clear_line(known, me, f))) return { ...stop, attack: true };
     plan.waited ??= {}; plan.rest ??= {}; plan.hunt ??= {};
     if (!foes.length) plan.waited[id] = 0;
     // 벽으로 막혀 못 오는 몬스터도 있으니 기다리는 데 한도를 둔다. 멀리서 쏘는 놈은 기다리면 손해라 다가간다
     else if (foes[0].awake && !['imp', 'boss_slime', 'boss_furnace'].includes(foes[0].kind) && (plan.waited[id] = (plan.waited[id] ?? 0) + 1) < WAIT_TICKS) return stop;
     const boss = v.mobs.find((o) => o.kind.startsWith('boss_')), chest = v.chests.find((c) => !c.open);
+    // 거리 경계에서 가다 말다 하지 않게 한번 고른 것은 끝까지 간다. 그래도 한 층에서 쓰는 시간에는 한도를 둔다
+    plan.prize ??= {}; plan.loot ??= {};
+    const same = (f: { x: number; y: number }) => f.x === plan.prize[id]?.x && f.y === plan.prize[id]?.y;
+    const prize = (plan.loot[id] ?? 0) < LOOT_TICKS ? v.finds.find(same) ?? v.finds.filter((f) => f.kind === 'safe' || (f.kind === 'junk' && far(f) < 5)).sort((a, b) => far(a) - far(b))[0] : undefined;
+    plan.prize[id] = prize;
     let goal: { x: number; y: number };
     if (fallen) { if (far(fallen) < 1.5) return { ...stop, use: true }; goal = fallen; }
     // 어둠 속에서 쏘는 놈이 있으면 쉬어도 낫지 않는다. 쉬는 데도 한도를 둔다
     else if (me.hp < me.max * 0.6 && is_warm(v, known, me) && !v.boss && !v.shots.some((b) => !b.mine) && (plan.rest[id] = (plan.rest[id] ?? 0) + 1) < REST_TICKS) return stop;
     else if (chest) { if (far(chest) < 1.5) return { ...stop, use: true }; goal = chest; }
+    // 금고와 쓰레기 더미는 보이면 뒤진다. 몬스터가 깨면 위의 싸움 쪽이 먼저 걸린다
+    else if (!v.guarded && prize) { plan.loot[id] = (plan.loot[id] ?? 0) + 1; if (far(prize) < 1.4) return { ...stop, use: true }; goal = prize; }
     else if (!v.guarded && v.hearth && far(v.hearth) < 1.5) return { ...stop, use: true };
     else if (close && mates[0] && me.id > mates[0].id) { if (far(mates[0]) < 1.6) return { ...stop, use: true }; goal = mates[0]; }
     else if (close && mates.some((m) => far(m) > 3)) return stop;

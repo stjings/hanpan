@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_names_of, hall_size_of, input_lantern as input, leave_miner, return_miner, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
+import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, OPEN_S, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_names_of, hall_size_of, input_lantern as input, leave_miner, return_miner, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type find_kind, type lantern_state } from '../src/shared/lantern.ts';
 import { ITEMS, KITS, TORCH_WOOD, memory_stats } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 import { at_boss } from './lantern_bot.ts';
@@ -13,7 +13,7 @@ const run = (s: lantern_state, sec: number) => { for (let i = 0; i < sec * TICK_
 function empty(n: number) {
     const s = create_lantern(make_players(n), ctx());
     s.tiles = s.tiles.map((t) => (t === BEDROCK ? t : FLOOR));
-    s.mobs = []; s.chests = []; s.camp = { x: 4.5, y: 4.5 }; s.hearth.x = 38.5; s.hearth.y = 26.5;
+    s.mobs = []; s.chests = []; s.finds = []; s.camp = { x: 4.5, y: 4.5 }; s.hearth.x = 38.5; s.hearth.y = 26.5;
     s.miners.forEach((m, i) => { m.x = 20.5 + i; m.y = 16.5; });
     return s;
 }
@@ -281,5 +281,39 @@ test('등불: 이상한 입력을 퍼부어도 벽을 뚫거나 값이 깨지지
                 assert.ok(Math.hypot(m.x - before[k][0], m.y - before[k][1]) < 5, '한 번에 멀리 뛰지 않는다');
             });
         }
+    }
+});
+test('채집: 놓인 것은 모두 빈칸에 있고, 불빛이 닿기 전에는 알려 주지 않는다', () => {
+    for (let i = 0; i < 60; i++) {
+        const s = create_lantern(make_players(1), ctx(i), 1 + i % 12);
+        assert.ok(s.finds.length > 8);
+        for (const f of s.finds) { assert.equal(s.tiles[tile_at(f.x, f.y)], FLOOR); assert.ok(Math.hypot(f.x - s.camp.x, f.y - s.camp.y) > 3); }
+        assert.equal(new Set(s.finds.map((f) => tile_at(f.x, f.y))).size, s.finds.length, '겹쳐 놓지 않는다');
+        assert.equal(view_lantern(s, 'p1').finds.length, s.finds.filter((f) => f.found).length);
+    }
+});
+const lay = (s: lantern_state, kind: find_kind, x: number, y: number) => { const f = { kind, x, y, progress: 0, found: true, noisy: 0 }; s.finds.push(f); return f; };
+test('채집: 버섯은 밟으면 점액이 되고, 항아리는 치면 깨지고, 빛꽃은 따면 횃불이 된다', () => {
+    const s = empty(1), m = s.miners[0]; m.hp = 50;
+    lay(s, 'mush', m.x, m.y); run(s, 0.1); assert.equal(m.gel, 1); assert.ok(m.hp >= 57); assert.equal(s.finds.length, 0);
+    lay(s, 'barrel', m.x + 1, m.y); input_lantern(s, 'p1', { type: 'keys', attack: true }); run(s, 0.1); assert.equal(m.wood, 2); assert.equal(s.finds.length, 0);
+    const torches = m.torches; lay(s, 'bloom', m.x + 1, m.y); run(s, 1); assert.ok(m.safe, '꽃 곁은 안전하다');
+    input_lantern(s, 'p1', { type: 'keys', use: true }); run(s, 1); assert.equal(m.torches, torches + 1);
+});
+test('금고: 함께 열면 빠르고, 몬스터를 깨우고, 폭탄으로 따면 장비가 부서진다', () => {
+    const open = (n: number, sec: number) => { const s = empty(n); lay(s, 'safe', 21, 16.5); s.miners.forEach((m) => input_lantern(s, m.id, { type: 'keys', use: true })); run(s, sec); return s; };
+    assert.equal(open(1, OPEN_S.safe! - 1).finds.length, 1);
+    const pair = open(2, OPEN_S.safe! / 2 + 0.3); assert.equal(pair.finds.length, 0);
+    for (const m of pair.miners) { assert.equal(m.ore, 8); assert.ok(m.bag.length >= 2); }
+    const s = empty(1), m = s.miners[0]; lay(s, 'safe', m.x + 1, m.y); const before = m.bag.length;
+    s.props.push({ kind: 'bomb', x: m.x, y: m.y, left: 0.1, power: 1, tick: 0, owner: 'p1' }); run(s, 0.3);
+    assert.equal(s.finds.length, 0); assert.equal(m.ore, 8); assert.equal(m.bag.length, before);
+});
+test('길: 초반에는 견딜 만한 길이 꼭 하나 있다', () => {
+    for (let i = 0; i < 40; i++) {
+        const s = create_lantern(make_players(1), ctx(i)), c = ctx(i + 100); s.mobs = []; s.finds = []; s.miners[0].x = s.hearth.x; s.miners[0].y = s.hearth.y + 1;
+        input(s, 'p1', { type: 'keys', use: true }, c); for (let k = 0; k < 80 && s.phase === 'play'; k++) tick_lantern(s, 1 / TICK_HZ, c);
+        assert.equal(s.phase, 'camp'); assert.ok(s.exits.some((x) => ['cave', 'moss', 'water', 'ruin'].includes(x.theme)));
+        assert.equal(new Set(s.exits.map((x) => x.theme)).size, 3);
     }
 });

@@ -11,7 +11,7 @@ interface room_data { code: string; host: string; people: person[]; seq: number;
     /** 명예의 전당에서 이 판을 가리키는 번호와 지금 순위 */
     run?: string; rank?: hall_rank | null }
 /** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
-const STATE_VERSION = 5;
+const STATE_VERSION = 6;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
