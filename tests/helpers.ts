@@ -16,16 +16,19 @@ export function play_bots(g: game_def<any>, n: number, rng: () => number, stash 
     const ctx: game_ctx = { now: 0, rng, scale: 1 };
     const state = g.create(make_players(n), ctx, stash);
     let turns = 0;
+    const key_of = () => `${state.phase}:${state.index ?? state.floor ?? state.stage}`;
     while (!state.over) {
         if (turns++ > 400) throw new Error('끝나지 않는 판');
-        const key = `${state.phase}:${state.index ?? state.floor}`;
+        const key = key_of();
+        let moved = false;
         for (const p of state.seats) {
-            if (state.over || `${state.phase}:${state.index ?? state.floor}` !== key) break;
+            if (state.over || key_of() !== key) break;
             const a = g.bot(state, p.id, ctx);
             const error = a && g.act(state, p.id, a, ctx);
+            if (a) moved = true;
             if (error) throw new Error(`봇이 잘못된 행동: ${state.phase} ${JSON.stringify(a)} ${error}`);
         }
-        if (!state.over && `${state.phase}:${state.index ?? state.floor}` === key) g.timeout(state, ctx);
+        if (!state.over && !moved) g.timeout(state, ctx);
     }
     return { state, results: g.results(state), turns };
 }

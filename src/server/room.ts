@@ -92,6 +92,7 @@ export class room extends DurableObject<env_vars> {
                 if (!this.playing() || !m.a || typeof m.a !== 'object') return;
                 const error = this.step(() => GAMES[d.game!].act(d.state, me.id, m.a, this.game_ctx()));
                 if (error) return fail(error);
+                if (this.playing() && !d.bot_at) this.plan_bots();
                 break;
             }
             default: return;
@@ -111,13 +112,16 @@ export class room extends DurableObject<env_vars> {
             const g = GAMES[d.game!];
             if (d.bot_at && now >= d.bot_at) {
                 d.bot_at = 0;
+                let moved = false;
                 this.step(() => {
                     for (const id of this.auto_ids()) {
                         if (d.state.over) break;
                         const a = g.bot(d.state, id, this.game_ctx());
-                        if (a) g.act(d.state, id, a, this.game_ctx());
+                        if (a && !g.act(d.state, id, a, this.game_ctx())) moved = true;
                     }
                 });
+                // 여러 번 손대야 하는 장치가 있어, 할 일이 남았으면 다시 생각할 시간을 잡는다
+                if (moved && this.playing() && !d.bot_at) this.plan_bots();
             }
             if (this.playing() && now >= d.state.deadline) this.step(() => g.timeout(d.state, this.game_ctx()));
         }
@@ -182,8 +186,10 @@ export class room extends DurableObject<env_vars> {
         const on = this.online();
         // 나간 사람의 자리는 새 판을 시작할 때 비운다
         d.people = d.people.filter((p) => p.bot || on.has(p.id));
-        while (d.people.length < MIN_SEATS) this.add_bot();
-        const seats = d.people.slice(0, MAX_SEATS).map(({ id, name, bot, color }) => ({ id, name, bot, color }));
+        const { min_seats = MIN_SEATS, bots_only_to_fill } = GAMES[game];
+        while (d.people.length < min_seats) this.add_bot();
+        const humans = d.people.filter((p) => !p.bot);
+        const seats = (bots_only_to_fill && humans.length >= min_seats ? humans : d.people).slice(0, MAX_SEATS).map(({ id, name, bot, color }) => ({ id, name, bot, color }));
         d.game = game; d.results = null; d.round += 1;
         d.state = GAMES[game].create(seats, this.game_ctx(), d.stash);
         if (game === 'auction') d.stash = {};
@@ -194,10 +200,9 @@ export class room extends DurableObject<env_vars> {
         const d = this.data!;
         d.results = GAMES[d.game!].results(d.state);
         d.bot_at = 0;
-        if (d.game === 'elevator') d.stash = d.results.stash;
-        const best = d.results.rows[0];
-        const winner = d.people.find((p) => p.id === best.id);
-        if (winner) winner.wins += 1;
+        if (d.game !== 'auction') d.stash = d.results.stash;
+        const top = d.results.rows.filter((r) => r.score === d.results!.rows[0].score).map((r) => r.id);
+        for (const p of d.people) if (top.includes(p.id)) p.wins += 1;
     }
 
     free_color() { return [0, 1, 2, 3, 4, 5].find((c) => !this.data!.people.some((p) => p.color === c)) ?? 0; }

@@ -153,7 +153,7 @@ export const auction: game_def<auction_state> = {
 
     bot(s, id, ctx) {
         const p = seat_of(s, id)!;
-        if (s.phase === 'result') return { type: 'ready' };
+        if (s.phase === 'result') return s.ready.includes(id) ? null : { type: 'ready' };
         if (s.phase !== 'bid' || id in s.bids || !can_bid(s, p)) return null;
         const allowed = HINT_ALLOWS[s.hints[id]];
         const odds = allowed.reduce((sum, g) => sum + GRADES[g].odds, 0);

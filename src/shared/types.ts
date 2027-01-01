@@ -12,6 +12,10 @@ export interface game_results { title: string; rows: result_row[]; stash: Record
 
 export interface game_def<S extends base_state = base_state> {
     id: string;
+    /** 사람이 이보다 적으면 봇으로 채운다 (기본 3) */
+    min_seats?: number;
+    /** 사람이 충분하면 봇을 앉히지 않는다 */
+    bots_only_to_fill?: boolean;
     /** 출품할 유물(stash)은 앞선 게임에서 가져온 것이다 */
     create(players: player[], ctx: game_ctx, stash: Record<string, relic_item[]>): S;
     /** 잘못된 행동이면 사용자에게 보여줄 문장을, 정상이면 null 을 돌려준다 */

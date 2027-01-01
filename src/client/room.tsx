@@ -6,8 +6,9 @@ import { Item } from './parts.tsx';
 import { Sprite, COLORS } from './sprite.tsx';
 import { auction_view } from './games/auction.tsx';
 import { elevator_view } from './games/elevator.tsx';
+import { wheel_view } from './games/wheel.tsx';
 
-const SCREENS: Record<string, any> = { auction: auction_view, elevator: elevator_view };
+const SCREENS: Record<string, any> = { auction: auction_view, elevator: elevator_view, wheel: wheel_view };
 const PING_MS = 25000;
 const BUBBLE_MS = 3500;
 
@@ -135,8 +136,8 @@ function Lobby({ room, send, bubbles }: { room: room_view; send: (m: unknown) =>
                 {host && <><button class="btn line" disabled={room.members.length >= MAX_SEATS} onClick={() => send({ t: 'bot', add: true })}>봇 추가</button>
                     <button class="btn line" disabled={!bots} onClick={() => send({ t: 'bot', add: false })}>봇 빼기</button></>}
             </div>
-            {room.members.length < MIN_SEATS && <p class="hint">{MIN_SEATS}명이 안 되면 봇이 자동으로 끼어요.</p>}
-            {stash > 0 && <p class="notice">지하에서 건진 유물 {stash}점이 있어요. 경매장을 열면 가장 비싼 것이 출품돼요. 진짜 값은 나만 알아요.</p>}
+            {room.members.length < MIN_SEATS && <p class="hint">경매장과 엘리베이터는 {MIN_SEATS}명이 안 되면 봇이 끼어요. 관람차는 둘부터 사람끼리만 해요.</p>}
+            {stash > 0 && <p class="notice">지난 게임에서 얻은 유물 {stash}점이 있어요. 경매장을 열면 가장 비싼 것이 출품돼요. 진짜 값은 나만 알아요.</p>}
             <h2>{host ? '무슨 게임 할까요?' : '방장이 게임을 고르고 있어요'}</h2>
             <div class="games">
                 {GAME_INFO.filter((g) => g.ready).map((g) => (
@@ -158,7 +159,8 @@ function Lobby({ room, send, bubbles }: { room: room_view; send: (m: unknown) =>
 function Results({ room, send }: { room: room_view; send: (m: unknown) => void }) {
     const r = room.results!;
     const host = room.you === room.host;
-    const next = room.game === 'elevator' ? 'auction' : 'elevator';
+    const next = room.game === 'auction' ? 'elevator' : 'auction';
+    const has_stash = Object.values(room.stash).some((n) => n > 0);
     const member = (id: string) => room.members.find((m) => m.id === id);
     return (
         <div class="results">
@@ -175,9 +177,9 @@ function Results({ room, send }: { room: room_view; send: (m: unknown) => void }
                 ))}
             </ol>
             {host ? <div class="row">
-                <button class="btn big" onClick={() => send({ t: 'start', game: next })}>{next === 'auction' ? '건진 유물로 경매 열기' : '이어서 지하 탐험'}</button>
+                <button class="btn big" onClick={() => send({ t: 'start', game: next })}>{next === 'elevator' ? '이어서 지하 탐험' : has_stash ? '얻은 유물로 경매 열기' : '이어서 경매 열기'}</button>
                 <button class="btn line" onClick={() => send({ t: 'start', game: room.game })}>같은 게임 한 판 더</button>
-                <button class="btn line" onClick={() => send({ t: 'lobby' })}>대기실로</button>
+                <button class="btn line" onClick={() => send({ t: 'lobby' })}>다른 게임 고르기</button>
             </div> : <p>방장이 다음 판을 고르고 있어요.</p>}
         </div>
     );

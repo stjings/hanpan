@@ -252,7 +252,7 @@ export const elevator: game_def<elevator_state> = {
     bot(s, id, ctx) {
         const p = seat_of(s, id)!;
         const roll = ctx.rng();
-        if (s.phase === 'report') return { type: 'ready' };
+        if (s.phase === 'report') return s.ready.includes(id) ? null : { type: 'ready' };
         if (s.phase === 'explore') {
             if (s.pending[id]?.choice) return null;
             if (p.status === 'ghost') return { type: 'choose', choice: roll < 0.6 ? 'bless' : 'prank', target: pick(alive(s), ctx.rng).id };

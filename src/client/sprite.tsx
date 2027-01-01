@@ -1,17 +1,18 @@
 import art from './sprites.json';
+import { CLAUDE_ART } from './claude-art.ts';
 
-const SPRITES = art.sprites as Record<string, string[]>;
+const SPRITES: Record<string, string[]> = { ...art.sprites, ...CLAUDE_ART };
 const PALETTE = art.palette as Record<string, string>;
 export const COLORS = [['#D9432F', '#93261C'], ['#2F78C4', '#1D4B80'], ['#3C9A5F', '#22633B'], ['#8A55B8', '#57317A'], ['#E58A1F', '#9C5610'], ['#D65C93', '#93365F']];
 const cache = new Map<string, string>();
 
-function draw(id: string, color: number): string {
+export function draw(id: string, color = 0): string {
     const key = `${id}:${color}`;
     const hit = cache.get(key);
     if (hit) return hit;
     const grid = SPRITES[id] ?? [];
     const c = document.createElement('canvas');
-    c.width = c.height = 16;
+    c.width = c.height = grid.length || 16;
     const g = c.getContext('2d')!;
     grid.forEach((row, y) => [...row].forEach((ch, x) => {
         if (ch === '.') return;
