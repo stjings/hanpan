@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import type { env_vars } from './index.ts';
 import type { game_ctx, game_results, player, relic_item } from '../shared/types.ts';
 import { GAMES } from '../shared/games.ts';
-import { BOT_NAMES } from '../shared/relics.ts';
+import { BOT_LINES, BOT_NAMES, pick } from '../shared/relics.ts';
 import { CHAT_MAX, EMOTES, MAX_SEATS, MIN_SEATS, NAME_MAX, type room_view } from '../shared/protocol.ts';
 
 interface person { id: string; token: string; name: string; color: number; wins: number; bot: boolean }
@@ -17,6 +17,7 @@ const IDLE_MS = 6 * 60 * 60 * 1000;
 const BURST = 25;
 const BURST_MS = 5000;
 const MSG_MAX = 1000;
+const TALK_ODDS = 0.5;
 
 /**
  * 방 하나 = 이 객체 하나. 게임의 정답은 오직 여기에만 있고 브라우저는 화면만 그린다.
@@ -146,9 +147,32 @@ export class room extends DurableObject<env_vars> {
         const d = this.data!;
         const before = `${d.state.phase}:${d.state.deadline}`;
         const out = run();
+        if (`${d.state.phase}:${d.state.deadline}` !== before) this.bot_talk();
         if (d.state.over) this.finish();
         else if (`${d.state.phase}:${d.state.deadline}` !== before) this.plan_bots();
         return out;
+    }
+
+    /** 단계가 바뀔 때 봇 하나가 한마디 한다. 둘이서 해도 시끌벅적하게 만들려는 것이다 */
+    bot_talk() {
+        const s = this.data!.state;
+        const bots = s.seats.filter((p: player) => p.bot);
+        if (!bots.length) return;
+        let who = pick<any>(bots, Math.random), mood = '';
+        if (this.data!.game === 'auction' && s.phase === 'result') {
+            const won = bots.find((p: player) => p.id === s.history.at(-1).winner);
+            who = won ?? who; mood = won ? 'bid_win' : 'bid_lose';
+        } else if (this.data!.game === 'elevator') {
+            const stuck = bots.find((p: any) => p.status === 'trapped');
+            const saved = bots.find((p: player) => s.news.some((n: string) => n.startsWith(`${p.name}:`) && n.includes('살았다')));
+            if (s.phase === 'rescue' && stuck) { who = stuck; mood = 'trapped'; }
+            else if (s.phase === 'vote' && saved) { who = saved; mood = 'rescued'; }
+            else if (s.phase === 'explore' && who.status === 'ok') mood = 'descend';
+            else if (s.outcome === 'escaped' && who.status === 'ok') mood = 'ascend';
+        }
+        // 갇혔을 때는 구해 달라는 신호라서 항상 말한다
+        if (!mood || (mood !== 'trapped' && Math.random() > TALK_ODDS)) return;
+        this.send_all({ t: 'chat', id: who.id, name: who.name, color: who.color, text: pick(BOT_LINES[mood], Math.random) });
     }
 
     plan_bots() { this.data!.bot_at = Date.now() + (2500 + Math.random() * 3000) * this.scale(); }

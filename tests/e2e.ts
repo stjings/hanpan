@@ -60,9 +60,10 @@ async function full_play(n: number) {
         assert.ok(r.every((x) => x === r[0]), '모두 같은 결과를 본다');
         assert.equal(all[0].room.results.rows.length, Math.max(3, n));
     }
+    const talk = all[0].msgs.filter((m) => m.t === 'chat').length;
     const errors = all.flatMap((g) => g.msgs.filter((m) => m.t === 'error').map((m) => m.text));
     for (const g of all) g.ws.close();
-    return `${n}명: 탐험→경매 완주, 오류 메시지 ${errors.length}건 ${[...new Set(errors)].join(' / ')}`;
+    return `${n}명: 탐험→경매 완주, 봇 수다 ${talk}번, 오류 메시지 ${errors.length}건 ${[...new Set(errors)].join(' / ')}`;
 }
 
 async function edges() {
