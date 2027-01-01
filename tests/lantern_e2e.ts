@@ -1,0 +1,76 @@
+/** 진짜 서버에서 마지막 등불을 정상 속도로 끝까지 플레이한다. 실행: node tests/lantern_e2e.ts http://localhost:8802 */
+import assert from 'node:assert/strict';
+import { bot_keys } from './lantern_bot.ts';
+import { UNKNOWN } from '../src/shared/lantern.ts';
+const BASE = process.argv[2] ?? 'http://localhost:8802';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(what: string, ok: () => unknown, ms = 10000) { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error(`시간 초과: ${what}`); await sleep(10); } }
+const open_room = async () => ((await (await fetch(`${BASE}/api/lantern`, { method: 'POST' })).json()) as any).code as string;
+
+class guest {
+    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
+    name: string; code: string; token: string;
+    constructor(name: string, code: string, token: string = crypto.randomUUID()) { this.name = name; this.code = code; this.token = token; }
+    async join() {
+        this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/lantern/${this.code}/ws`);
+        this.ws.onmessage = (e) => {
+            const m = JSON.parse(e.data as string);
+            if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = [...m.known].map(Number); }
+            else if (m.t === 'tick') { this.view = m.view; for (const [i, t] of m.tiles) this.known[i] = t; this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
+            else this.refused = m.t;
+        };
+        await new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = no; });
+        this.send({ t: 'join', token: this.token, name: this.name });
+        return this;
+    }
+    send(m: unknown) { this.ws.send(typeof m === 'string' ? m : JSON.stringify(m)); }
+    get me() { return this.view.miners.find((m: any) => m.id === this.room.you); }
+    move() {
+        if (this.view.phase !== 'play') return;
+        const a = bot_keys(this.view, this.known, this.room.you, true, this.plan), text = JSON.stringify(a);
+        if (text !== this.last) { this.last = text; this.send({ t: 'act', a }); }
+        if (!this.me.safe) this.send({ t: 'act', a: { type: 'torch' } });
+    }
+}
+
+async function full_play(n: number) {
+    const code = await open_room(), all: guest[] = [];
+    for (let i = 0; i < n; i++) all.push(await new guest(`손님${i}`, code).join());
+    await until('모두 입장', () => all.every((g) => g.room?.members.length === n));
+    for (const g of all) g.auto = true;
+    all[0].send({ t: 'start' });
+    await until('시작', () => all.every((g) => g.ticks.length > 5));
+    await until('결판', () => all.every((g) => g.view.phase !== 'play'), 170000);
+    assert.ok(all.every((g) => g.view.phase === all[0].view.phase && g.known.join() === all[0].known.join()), '모두 같은 결과와 지도를 본다');
+    const gaps = all[0].ticks.slice(1).map((t, i) => t - all[0].ticks[i]).sort((a, b) => a - b), sec = (all[0].ticks.at(-1)! - all[0].ticks[0]) / 1000;
+    for (const g of all) g.ws.close();
+    return `${n}명: ${all[0].view.phase} ${all[0].view.time}초, 초당 ${(gaps.length / sec).toFixed(1)}번, 간격 중간 ${gaps[gaps.length >> 1]}ms 상위1% ${gaps[Math.floor(gaps.length * 0.99)]}ms, 1인 ${(all[0].bytes / sec / 1024).toFixed(1)}KB/초`;
+}
+
+async function edges() {
+    const code = await open_room();
+    const a = await new guest('방장', code).join(); await until('방장 입장', () => a.room);
+    const b = await new guest('친구', code).join(); await until('친구 입장', () => b.room);
+    b.send({ t: 'start' }); await sleep(200); assert.ok(!a.view, '방장만 시작한다');
+    a.send({ t: 'start' }); await until('시작', () => b.ticks.length > 2);
+    for (const junk of ['{', 'null', '[]', '{"t":"act"}', '{"t":"act","a":{"type":"keys","dx":"x"}}', 'x'.repeat(5000)]) a.send(junk);
+    assert.ok(!JSON.stringify([b.room, b.view]).includes(a.token), '남의 토큰이 새지 않는다');
+    assert.ok(b.known.filter((t) => t === UNKNOWN).length > 900 && !b.view.hearth, '안 가 본 곳은 비어 있다');
+    const x = a.me.x; a.send({ t: 'act', a: { type: 'keys', dx: a.me.x > a.view.camp.x ? -1 : 1, dy: 0 } });
+    await until('이동', () => Math.abs(b.view.miners[0].x - x) > 0.5);
+    const you = b.room.you; b.ws.close(); await until('자리 비움', () => a.view.miners.find((m: any) => m.id === you)?.away);
+    const back = await new guest('친구', code, b.token).join(); await until('재접속', () => back.room?.you === you && back.ticks.length > 2); assert.equal(back.me.away, false);
+    a.ws.close(); back.ws.close(); await sleep(400); // 모두 나가면 시계가 멈추고, 돌아오면 이어진다
+    const stopped = back.view.time; await sleep(1500);
+    const again = await new guest('방장', code, a.token).join(); await until('이어하기', () => again.ticks.length > 2);
+    assert.ok(again.view.time < stopped + 1, `비어 있는 동안 시간이 흐르지 않는다 (${stopped} → ${again.view.time})`);
+    const crowd: guest[] = []; for (let i = 0; i < 3; i++) { crowd.push(await new guest(`p${i}`, code).join()); await sleep(50); }
+    await until('정원 초과 거절', () => crowd[2].refused === 'full');
+    const ghost = await new guest('유령', 'ZZZZZ').join().catch(() => null); await until('없는 방', () => ghost?.refused === 'gone');
+    assert.equal((await fetch(`${BASE}/api/lantern`, { method: 'POST', headers: { Origin: 'https://evil.example' } })).status, 403);
+    for (const g of [again, ...crowd]) g.ws.close();
+    return '예외 상황: 권한, 쓰레기 입력, 정보 유출, 재접속, 멈췄다 이어하기, 정원 초과, 없는 방, 외부 사이트 통과';
+}
+const out = await Promise.allSettled([full_play(1), full_play(2), full_play(4), edges()]);
+for (const o of out) console.log(o.status === 'fulfilled' ? `통과  ${o.value}` : `실패  ${o.reason?.stack ?? o.reason}`);
+process.exit(out.every((o) => o.status === 'fulfilled') ? 0 : 1);

@@ -102,9 +102,9 @@ export function room_page({ code }: { code: string }) {
     );
 }
 
-function Sound() {
+export function Sound() {
     const [on, set_on] = useState(sound.on);
-    return <button class="btn tiny" onClick={() => { toggle_sound(); set_on(sound.on); }}>소리 {on ? '켜짐' : '꺼짐'}</button>;
+    return <button class="btn tiny" onClick={(e) => { toggle_sound(); set_on(sound.on); play('good'); e.currentTarget.blur(); }}>소리 {on ? '켜짐' : '꺼짐'}</button>;
 }
 
 function Lobby({ room, send, bubbles }: { room: room_view; send: (m: unknown) => void; bubbles: Record<string, string> }) {

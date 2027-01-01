@@ -64,7 +64,7 @@ export function home() {
                 </div>
                 <h2>만드는 중</h2>
                 <ul class="soon">
-                    {GAME_INFO.filter((g) => !g.ready).map((g) => <li key={g.id}><Sprite id={g.relic} size={32} /><b>{g.name}</b><span>{g.pitch}</span><em>{g.by}</em></li>)}
+                    {GAME_INFO.filter((g) => !g.ready).map((g) => <li key={g.id}><Sprite id={g.relic} size={32} /><b>{g.trial ? <a href={g.trial}>{g.name} 시험판</a> : g.name}</b><span>{g.pitch}</span><em>{g.by}</em></li>)}
                 </ul>
             </section>
 

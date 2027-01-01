@@ -4,8 +4,8 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["room"] }],
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "room" }, { "name": "LANTERN", "class_name": "lantern_room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["room"] }, { "tag": "v2", "new_sqlite_classes": ["lantern_room"] }],
   // 1 이면 정상 속도. 로컬 자동 테스트에서만 작게 줄여 기다리는 시간을 없앤다
   "vars": { "TIME_SCALE": "1" }
 }

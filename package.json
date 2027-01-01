@@ -7,7 +7,7 @@
     "build": "vite build",
     "check": "tsc --noEmit",
     "test": "node --test 'tests/*.test.ts'",
-    "sim": "node tests/balance.ts",
+    "sim": "node tests/balance.ts && node tests/lantern_sim.ts",
     "deploy": "npm run check && npm test && vite build && wrangler deploy"
   },
   "dependencies": {

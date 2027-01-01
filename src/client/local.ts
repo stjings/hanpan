@@ -30,10 +30,17 @@ export function add_to_dex(key: string, items: relic_item[]) {
 export const sound = { on: read<boolean>('hanpan_sound', true) };
 export const toggle_sound = () => { sound.on = !sound.on; write('hanpan_sound', sound.on); };
 let audio: AudioContext | null = null;
+/** 누르기 전에 만들어진 소리 장치는 막힌 채로 남고, 사파리는 저절로 풀어 주지 않는다. 누를 때마다 깨어 있는지 본다 */
+function unlock() {
+    if (!sound.on) return;
+    try { audio ??= new AudioContext(); if (audio.state !== 'running') audio.resume().catch(() => {}); } catch { /* 소리를 못 쓰는 브라우저도 게임은 된다 */ }
+}
+for (const e of ['pointerdown', 'keydown', 'touchend']) addEventListener(e, unlock, { capture: true });
 /** 효과음 파일 없이 오실레이터로 낸다. [주파수, 시작(초), 길이(초)] */
 const TUNES: Record<string, [number, number, number][]> = {
     tap: [[520, 0, 0.05]], good: [[523, 0, 0.09], [659, 0.09, 0.09], [784, 0.18, 0.16]], great: [[523, 0, 0.08], [659, 0.08, 0.08], [784, 0.16, 0.08], [1047, 0.24, 0.3]],
     bad: [[220, 0, 0.14], [165, 0.14, 0.24]], turn: [[392, 0, 0.07], [523, 0.07, 0.1]], tick: [[880, 0, 0.03]],
+    dig: [[140, 0, 0.04]], break: [[110, 0, 0.05], [80, 0.05, 0.08]], hit: [[300, 0, 0.04]], hurt: [[170, 0, 0.1]], torch: [[330, 0, 0.06], [440, 0.06, 0.1]], roar: [[90, 0, 0.25], [70, 0.2, 0.4]], heart: [[60, 0, 0.08], [55, 0.16, 0.08]],
 };
 export function play(name: string) {
     if (!sound.on) return;

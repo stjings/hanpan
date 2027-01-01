@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { home } from './home.tsx';
 import { room_page } from './room.tsx';
 import { dex_page } from './dex.tsx';
+import { lantern_home, lantern_page } from './games/lantern.tsx';
 import { doc_list, doc_page } from './docs.tsx';
 
 export function go(path: string) {
@@ -28,9 +29,12 @@ function app() {
         return () => { removeEventListener('popstate', sync); document.removeEventListener('click', click); };
     }, []);
 
-    const Home = home, Room = room_page, Dex = dex_page, List = doc_list, Doc = doc_page;
+    const Home = home, Room = room_page, Dex = dex_page, List = doc_list, Doc = doc_page, Lantern = lantern_page, Lantern_home = lantern_home;
     const room = path.match(/^\/r\/([A-Za-z0-9]{5})$/);
     if (room) return <Room key={room[1]} code={room[1].toUpperCase()} />;
+    const mine = path.match(/^\/lantern\/([A-Za-z0-9]{5})$/);
+    if (mine) return <Lantern key={mine[1]} code={mine[1].toUpperCase()} />;
+    if (path === '/lantern') return <Lantern_home />;
     const doc = path.match(/^\/(log|notes)\/([\w-]+)$/);
     return (
         <>
