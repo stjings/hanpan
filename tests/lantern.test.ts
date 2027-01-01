@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_names_of, hall_size_of, input_lantern as input, leave_miner, return_miner, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
-import { ITEMS, TORCH_WOOD, memory_stats } from '../src/shared/lantern-items.ts';
+import { ITEMS, KITS, TORCH_WOOD, memory_stats } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 import { at_boss } from './lantern_bot.ts';
 
@@ -252,6 +252,10 @@ test('장비: 싸우는 중에 스킬 장비를 연달아 갈아 끼우지 못�
 test('쉼터: 절반이 고르면 60초 뒤 출발하고, 이상한 표는 무시한다', () => {
     const { s } = at_boss(2, 3, 'boss_slime'); input_lantern(s, 'p1', { type: 'vote', n: 'length' }); assert.equal(s.miners[0].vote, null);
     run(s, 70); assert.equal(s.phase, 'camp'); input_lantern(s, 'p1', { type: 'vote', n: 0 }); run(s, 58); assert.equal(s.phase, 'camp'); run(s, 3); assert.equal(s.phase, 'play');
+});
+test('시작 꾸러미: 고른 장비를 입고 시작하고, 넷 모두 도구와 유물이 하나씩 있다', () => {
+    const s = create_lantern(make_players(4).map((p, kit) => ({ ...p, kit })), ctx());
+    s.miners.forEach((m, i) => { assert.deepEqual(m.bag.map((g) => g.id), ['w_pick', ...KITS[i].gear]); assert.ok(m.sets.every((set) => set.weapon && set.tool && set.relic)); assert.equal(m.hp, max_hp(m)); });
 });
 test('장비: 남의 가방과 도감은 내 화면 정보에 섞이지 않는다', () => {
     const s = create_lantern(make_players(2), ctx(3)); give_item(s, s.miners[1], { id: 'r_moon', rarity: 2, level: 0 });

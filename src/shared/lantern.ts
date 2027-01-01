@@ -1,6 +1,6 @@
 import type { game_ctx, player, rng } from './types.ts';
 import { DIG_HITS, FLOOR, MAP_H, MAP_W, ORE, UNKNOWN, WOOD, CRYSTAL, GLOOM, around, center, clear_line, gap, make_map, roomy_line, solid, tile_at, walk, type point } from './lantern-world.ts';
-import { AUTO_ATTACK, AUTO_DIG, CRAFT_COST, HEAVY, LEVEL_MAX, POTION_GEL, RANGED, SKILL_SLOTS, SLOTS, TORCH_WOOD, def_of, roll_item, salvage_value, skill_power, total_stats, upgrade_cost, type element, type gear, type gear_set, type slot, type stats } from './lantern-items.ts';
+import { AUTO_ATTACK, AUTO_DIG, CRAFT_COST, HEAVY, KITS, LEVEL_MAX, POTION_GEL, RANGED, SKILL_SLOTS, SLOTS, TORCH_WOOD, def_of, roll_item, salvage_value, skill_power, total_stats, upgrade_cost, type element, type gear, type gear_set, type slot, type stats } from './lantern-items.ts';
 export * from './lantern-world.ts';
 
 export const TICK_HZ = 15;
@@ -214,7 +214,7 @@ export function give_item(s: lantern_state, m: miner, item: Omit<gear, 'uid'>) {
 
 // ---- 만들기 ----
 
-export interface seat extends player { found?: string[]; bank?: number }
+export interface seat extends player { found?: string[]; bank?: number; /** KITS 의 번호. 규칙만 보는 시험에서는 비워 기본 장비만 준다 */ kit?: number }
 
 export function add_miner(s: lantern_state, p: seat) {
     const m: miner = {
@@ -226,7 +226,7 @@ export function add_miner(s: lantern_state, p: seat) {
         found: [...(p.found ?? [])], stat: total_stats([], []), vote: null, rev: 0, stats: { damage: 0, dug: 0, rescued: 0, kills: 0 },
     };
     s.miners.push(m);
-    for (const id of ['w_pick', 't_bomb']) give_item(s, m, { id, rarity: 0, level: 0 });
+    for (const id of ['w_pick', ...(KITS[p.kit ?? -1]?.gear ?? ['t_bomb'])]) give_item(s, m, { id, rarity: 0, level: 0 });
     m.hp = max_hp(m);
     place(s, m, s.miners.length - 1);
 }

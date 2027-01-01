@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { BLEED_S, HALL_NAMES, LANTERN_SEATS, MAP_H, MAP_W, PERKS, THEMES, USE_RANGE, type gear_view, type hall_rank, type hall_row, type hall_size, type lantern_event, type lantern_view } from '../../shared/lantern.ts';
-import { ITEMS, RARITY, STAT_NAMES, def_of, memory_stats } from '../../shared/lantern-items.ts';
+import { ITEMS, KITS, RARITY, STAT_NAMES, def_of, memory_stats } from '../../shared/lantern-items.ts';
 import { NAME_MAX } from '../../shared/protocol.ts';
 import { jukebox, music_setting, sfx, toggle_music } from '../lantern-audio.ts';
 import { get_name, my_token, read_setting, set_name, write_setting } from '../local.ts';
@@ -33,7 +33,7 @@ const HINTS = {
 };
 const HINT_KEY = 'hanpan_mine_hints';
 
-interface seat { id: string; name: string; color: number; online: boolean; best: number; found: number }
+interface seat { id: string; name: string; color: number; online: boolean; best: number; found: number; kit: number }
 interface toast { key: number; text: string; icon?: string; color?: string }
 interface mine_room { code: string; you: string; host: string; members: seat[]; dev: boolean; rank: hall_rank | null }
 
@@ -201,7 +201,7 @@ export function lantern_page({ code }: { code: string }) {
         {!room && <p class="lantern_note">광산 {code}에 들어가는 중…</p>}
         {room && link === 'off' && <p class="lantern_note" role="status">다시 연결하는 중…</p>}
         {room && view && phase === 'camp' && !open && <Camp room={room} view={view} act={act} open={set_open} />}
-        {room && (!phase || phase === 'dead') && !open && <Panel room={room} view={view} gear={gear} start={(floor) => send({ t: 'start', floor })} />}
+        {room && (!phase || phase === 'dead') && !open && <Panel room={room} view={view} gear={gear} start={(floor) => send({ t: 'start', floor })} pick={(n) => send({ t: 'kit', n })} />}
         {open === 'bag' && gear && view && phase !== 'dead' && <Bag gear={gear} camp={phase === 'camp'} color={me?.color ?? 0} act={act} close={() => set_open('')} codex={() => set_open('codex')} />}
         {open === 'codex' && gear && <Codex found={gear.found} close={() => set_open('')} back={() => set_open('bag')} />}
     </div>;
@@ -288,7 +288,7 @@ function Camp({ room, view, act, open }: { room: mine_room; view: lantern_view; 
     </section>;
 }
 
-function Panel({ room, view, gear, start }: { room: mine_room; view: lantern_view | null; gear: gear_view | null; start: (floor: number) => void }) {
+function Panel({ room, view, gear, start, pick }: { room: mine_room; view: lantern_view | null; gear: gear_view | null; start: (floor: number) => void; pick: (n: number) => void }) {
     const [copied, set_copied] = useState(false);
     const host = room.you === room.host, me = room.members.find((m) => m.id === room.you);
     const url = `${location.origin}/lantern/${room.code}`;
@@ -311,6 +311,8 @@ function Panel({ room, view, gear, start }: { room: mine_room; view: lantern_vie
                 <li>쓰러진 동료는 {BLEED_S}초 안에 구할 수 있어요. 혼자면 바로 끝이에요.</li>
             </ul>
         </>}
+        <div class="lantern_kits" role="group" aria-label="시작 꾸러미">{KITS.map((k, n) => <button key={k.name} class={me?.kit === n ? 'is_on' : ''} aria-pressed={me?.kit === n} onClick={() => pick(n)}>
+            <span>{k.gear.map((id) => <Icon key={id} id={id} size={32} />)}</span><b>{k.name}</b><small>{k.text}</small></button>)}</div>
         <div class="row">
             {host ? <button class="btn big" onClick={() => start(1)}>{view ? '다시 내려가기' : '내려가기'}</button> : <p>방장이 시작하기를 기다리고 있어요.</p>}
             {host && room.dev && <button class="btn line" onClick={() => start(10)}>개발용: 10층 보스부터</button>}
@@ -318,7 +320,7 @@ function Panel({ room, view, gear, start }: { room: mine_room; view: lantern_vie
         </div>
         {view && <Hall size={room.rank?.size ?? Math.min(3, view.miners.length) as hall_size} rank={room.rank?.rank} />}
         {me && <p class="lantern_record">내 최고 기록 <b>{me.best}층</b> · 도감 <b>{me.found}/{ITEMS.length}</b>{gear && gear.found.length > 0 && <> · 영구 보너스 <b>{Object.values(memory_stats(gear.found)).reduce((a, b) => a + b, 0)}</b></>}</p>}
-        <ul class="lantern_seats">{Array.from({ length: LANTERN_SEATS }, (_, i) => { const m = room.members[i]; return <li key={m?.id ?? i} class={m?.online ? '' : 'is_away'}>{m && <Sprite id="hero" color={m.color} size={48} />}<b>{m?.name ?? '빈자리'}</b></li>; })}</ul>
+        <ul class="lantern_seats">{Array.from({ length: LANTERN_SEATS }, (_, i) => { const m = room.members[i]; return <li key={m?.id ?? i} class={m?.online ? '' : 'is_away'}>{m && <Sprite id="hero" color={m.color} size={48} />}<b>{m?.name ?? '빈자리'}</b>{m && <small>{KITS[m.kit].name}</small>}</li>; })}</ul>
     </section>;
 }
 

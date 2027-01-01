@@ -2,15 +2,16 @@ import { DurableObject } from 'cloudflare:workers';
 import type { env_vars } from './index.ts';
 import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
+import { KITS } from '../shared/lantern-items.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
 import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
 
-interface person { id: string; token: string; who: string; name: string; color: number; page: page }
+interface person { id: string; token: string; who: string; name: string; color: number; page: page; kit: number }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number;
     /** 명예의 전당에서 이 판을 가리키는 번호와 지금 순위 */
     run?: string; rank?: hall_rank | null }
 /** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
@@ -77,7 +78,8 @@ export class lantern_room extends DurableObject<env_vars> {
         if (m.t === 'act' && d.state) {
             const text = input_lantern(d.state, me.id, m.a, this.game_ctx());
             if (text) this.send(ws, { t: 'error', text });
-        } else if (m.t === 'start' && d.host === me.id && !this.going()) await this.start(Number(m.floor));
+        } else if (m.t === 'kit' && !this.going() && KITS[m.n] && Number.isInteger(m.n)) { me.kit = m.n; this.send_room(); await this.save(); }
+        else if (m.t === 'start' && d.host === me.id && !this.going()) await this.start(Number(m.floor));
     }
 
     async webSocketClose(ws: WebSocket) { await this.left(ws); }
@@ -118,7 +120,7 @@ export class lantern_room extends DurableObject<env_vars> {
         d.people = d.people.filter((p) => on.has(p.id));
         // 깊은 층부터 시작하는 것은 개발할 때만 된다. 공개 서버에는 DEV 가 없다
         const first = this.env.DEV === '1' && floor > 1 && floor < 100 ? Math.floor(floor) : 1;
-        d.state = create_lantern(d.people.map(({ id, name, color, page }) => ({ id, name, color, bot: false, found: page.found, bank: banks.get(id) ?? 0 })), this.game_ctx(), first);
+        d.state = create_lantern(d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, bot: false, found: page.found, bank: banks.get(id) ?? 0 })), this.game_ctx(), first);
         d.run = crypto.randomUUID(); d.rank = null;
         this.keep_learned();
         this.send_room();
@@ -199,6 +201,8 @@ export class lantern_room extends DurableObject<env_vars> {
         this.send(ws, { t: 'gear', gear: view_gear(s, you) });
     }
 
+    /** 고르지 않아도 서로 다른 꾸러미를 받게 한다. 같은 것을 일부러 고르는 것은 막지 않는다 */
+    free_kit() { return Math.max(0, KITS.findIndex((_, n) => !this.data!.people.some((p) => p.kit === n))); }
     free_color() { return [0, 1, 2, 3].find((c) => !this.data!.people.some((p) => p.color === c)) ?? 0; }
 
     async join(ws: WebSocket, tag: tag, m: any) {
@@ -220,9 +224,9 @@ export class lantern_room extends DurableObject<env_vars> {
         if (!me) {
             if (!playing && d.people.length >= LANTERN_SEATS) d.people = d.people.filter((p) => on.has(p.id));
             if (d.people.length >= LANTERN_SEATS) { this.send(ws, { t: 'full' }); ws.close(4003, 'full'); return; }
-            me = { id: `p${d.seq++}`, token, who, name, color: this.free_color(), page };
+            me = { id: `p${d.seq++}`, token, who, name, color: this.free_color(), page, kit: this.free_kit() };
             d.people.push(me);
-            if (playing) { add_miner(d.state!, { id: me.id, name, color: me.color, bot: false, found: page.found, bank }); this.keep_learned(); }
+            if (playing) { add_miner(d.state!, { id: me.id, name, color: me.color, kit: me.kit, bot: false, found: page.found, bank }); this.keep_learned(); }
         } else if (!playing) me.page = page;
         ws.serializeAttachment({ ...tag, id: me.id });
         if (!d.host || !on.has(d.host)) d.host = me.id;
@@ -265,7 +269,7 @@ export class lantern_room extends DurableObject<env_vars> {
     send_room(except?: WebSocket) {
         const d = this.data!, s = d.state;
         const on = this.online(except);
-        const members = d.people.map(({ id, name, color, page }) => ({ id, name, color, online: on.has(id), best: page.best, found: page.found.length }));
+        const members = d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, online: on.has(id), best: page.best, found: page.found.length }));
         this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.join('') : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
         this.sent_all();
     }

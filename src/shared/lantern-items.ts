@@ -44,6 +44,14 @@ export const HEAVY = ['w_hammer'];
 const BOSS_ONLY = ['h_crown'];
 const STARTER = ['w_pick'];
 
+/** 시작할 때 고르는 꾸러미. 직업이 아니라 첫 장비일 뿐이라 내려가며 얼마든지 바꿔 입는다. 혼자면 맨 앞의 것을 받으므로 가장 안전한 수호를 앞에 둔다 */
+export const KITS: { name: string; text: string; gear: string[] }[] = [
+    { name: '수호', text: '나와 동료에게 보호막을 준다', gear: ['t_bomb', 'r_horn'] },
+    { name: '서리', text: '적을 얼린다. 폭탄이나 불로 이으면 크게 터진다', gear: ['t_bomb', 'r_moon'] },
+    { name: '돌격', text: '돌진한 뒤 용암을 터뜨리면 크게 들어간다', gear: ['t_hook', 'r_heart'] },
+    { name: '치유', text: '나와 동료를 회복하고 반딧불이 저절로 싸운다', gear: ['t_bomb', 'r_firefly'] },
+];
+
 const grow = (v: number, g: gear) => (v > 0 ? v * RARITY[g.rarity].power * (1 + g.level * LEVEL_POWER) : v);
 export const gear_stats = (g: gear) => Object.entries(def_of(g.id).stats).map(([k, v]) => [k as stat, Math.round(grow(v, g))] as [stat, number]);
 export const skill_power = (g: gear) => { const s = def_of(g.id).skill; return s ? s.power * (1 + g.rarity * 0.1 + g.level * 0.06) : 0; };

@@ -61,10 +61,22 @@ export function home() {
                             </div>
                         </article>
                     ))}
+                    {GAME_INFO.filter((g) => g.trial).map((g) => (
+                        <article key={g.id} class={`game g_${g.id}`}>
+                            <Sprite id={g.relic} size={96} dark />
+                            <div>
+                                <h3>{g.name}</h3>
+                                <p>{g.pitch}</p>
+                                <p class="meta">{g.kind} · 1~4명 · {g.time}<br />만든 이 {g.by}</p>
+                                {/* 실시간이라 방이 따로 있다. 위의 방 만들기로는 들어갈 수 없다 */}
+                                <a class="btn line" href={g.trial}>광산으로 가기</a>
+                            </div>
+                        </article>
+                    ))}
                 </div>
                 <h2>만드는 중</h2>
                 <ul class="soon">
-                    {GAME_INFO.filter((g) => !g.ready).map((g) => <li key={g.id}><Sprite id={g.relic} size={32} /><b>{g.trial ? <a href={g.trial}>{g.name} 시험판</a> : g.name}</b><span>{g.pitch}</span><em>{g.by}</em></li>)}
+                    {GAME_INFO.filter((g) => !g.ready && !g.trial).map((g) => <li key={g.id}><Sprite id={g.relic} size={32} /><b>{g.name}</b><span>{g.pitch}</span><em>{g.by}</em></li>)}
                 </ul>
             </section>
 

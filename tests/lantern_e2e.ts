@@ -65,7 +65,9 @@ async function edges() {
     const a = await new guest('방장', code).join(); await until('방장 입장', () => a.room);
     const b = await new guest('친구', code).join(); await until('친구 입장', () => b.room);
     b.send({ t: 'start' }); await sleep(200); assert.ok(!a.view, '방장만 시작한다');
-    a.send({ t: 'start' }); await until('시작', () => b.ticks.length > 2);
+    assert.notEqual(b.room.members[0].kit, b.room.members[1].kit, '안 골라도 서로 다른 꾸러미를 받는다');
+    for (const n of [9, -1, 1.5, 'length', '__proto__']) b.send({ t: 'kit', n }); b.send({ t: 'kit', n: 2 }); await until('꾸러미 고르기', () => a.room.members[1].kit === 2);
+    a.send({ t: 'start' }); await until('꾸러미를 입고 시작', () => b.gear?.bag.some((g: any) => g.id === 't_hook')); await until('시작', () => b.ticks.length > 2);
     for (const junk of ['{', 'null', '[]', '{"t":"act"}', '{"t":"act","a":{"type":"keys","dx":"x"}}', 'x'.repeat(5000)]) a.send(junk);
     assert.ok(!JSON.stringify([b.room, b.view]).includes(a.token), '남의 토큰이 새지 않는다');
     assert.ok(b.known.filter((t) => t === UNKNOWN).length > 900 && !b.view.hearth, '안 가 본 곳은 비어 있다');
