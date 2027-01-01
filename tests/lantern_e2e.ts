@@ -1,7 +1,7 @@
 /** 진짜 서버에서 마지막 등불을 정상 속도로 끝까지 플레이한다. 실행: node tests/lantern_e2e.ts http://localhost:8802 */
 import assert from 'node:assert/strict';
 import { bot_keys, bot_taps } from './lantern_bot.ts';
-import { UNKNOWN } from '../src/shared/lantern.ts';
+import { UNKNOWN, unpack_tiles } from '../src/shared/lantern.ts';
 const BASE = process.argv[2] ?? 'http://localhost:8802';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, ok: () => unknown, ms = 10000) { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error(`시간 초과: ${what}`); await sleep(10); } }
@@ -18,7 +18,7 @@ class guest {
             if (m.t === 'gear') { this.gear = m.gear; this.gears++; }
             else if (m.t === 'rank') this.rank = m.rank;
             else if (m.t === 'error') return;
-            else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = [...m.known].map(Number); }
+            else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = unpack_tiles(m.known); }
             else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known[i] = t; for (const x of m.view.events) this.heard.add(x.e); this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
             else this.refused = m.t;
         };
@@ -46,9 +46,9 @@ async function full_play(n: number) {
     // 1분 남짓이면 쉼터와 강화, 다음 층까지 모두 거친다
     await until('1분 진행', () => all.every((g) => g.view.phase === 'dead') || Date.now() - all[0].ticks[0] > 55000, 70000);
     await sleep(150);
-    assert.ok(all.every((g) => g.view.floor === all[0].view.floor && g.known.join() === all[0].known.join()), '모두 같은 결과와 지도를 본다');
+    assert.ok(all.every((g) => g.view.cleared === all[0].view.cleared && g.known.join() === all[0].known.join()), '모두 같은 결과와 지도를 본다');
     const gaps = all[0].ticks.slice(1).map((t, i) => t - all[0].ticks[i]).sort((a, b) => a - b), sec = (all[0].ticks.at(-1)! - all[0].ticks[0]) / 1000;
-    const top = all[0].view.phase === 'camp' ? all[0].view.floor : all[0].view.floor - 1;
+    const top = all[0].view.cleared;
     if (top) {
         // 순위표는 15초쯤 캐시될 수 있어 주소를 다르게 부른다
         const hall = await (await fetch(`${BASE}/api/lantern/hall?${crypto.randomUUID()}`)).json() as any[][], row = all[0].rank && hall[all[0].rank.size - 1][all[0].rank.rank - 1];
@@ -57,7 +57,7 @@ async function full_play(n: number) {
         assert.ok(all.every((g) => !JSON.stringify(hall).includes(g.token)));
     }
     for (const g of all) g.ws.close();
-    return `${n}명: 명예의 전당 ${all[0].rank ? `${all[0].rank.rank}위` : '기록 없음'}, ${all[0].view.floor}층 ${all[0].view.phase} ${all[0].view.total}초, 가방 전송 ${all[0].gears}번, 초당 ${(gaps.length / sec).toFixed(1)}번, 간격 중간 ${gaps[gaps.length >> 1]}ms 상위1% ${gaps[Math.floor(gaps.length * 0.99)]}ms, 1인 ${(all[0].bytes / sec / 1024).toFixed(1)}KB/초`;
+    return `${n}명: 명예의 전당 ${all[0].rank ? `${all[0].rank.rank}위` : '기록 없음'}, 화로 ${top}개 ${all[0].view.phase} ${all[0].view.total}초, 가방 전송 ${all[0].gears}번, 초당 ${(gaps.length / sec).toFixed(1)}번, 간격 중간 ${gaps[gaps.length >> 1]}ms 상위1% ${gaps[Math.floor(gaps.length * 0.99)]}ms, 1인 ${(all[0].bytes / sec / 1024).toFixed(1)}KB/초`;
 }
 
 async function edges() {

@@ -1,4 +1,4 @@
-/** 봇으로 마지막 등불의 난이도를 잰다. 판을 잘게 나눠 놀고 있는 CPU 에 나눠 준다. 실행: node tests/lantern_sim.ts [판 수] [boss|kit] */
+/** 봇으로 마지막 등불의 난이도를 잰다. 판을 잘게 나눠 놀고 있는 CPU 에 나눠 준다. 실행: node tests/lantern_sim.ts [판 수] [boss|kit|dive] */
 import { execFile } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { promisify } from 'node:util';
@@ -11,14 +11,14 @@ const DIVES: test_case[] = [['1명', 1, true], ['2명 붙어서', 2, true], ['2�
 const BOSSES: test_case[] = [1, 2, 3, 4].flatMap((n) => (['boss_slime', 'boss_furnace'] as const).map((boss) => ({ label: `${n}명`, n, close: true, boss })));
 /** 혼자일 때 꾸러미끼리 차이가 크면 고르는 것이 아니라 정답 찾기가 된다 */
 const SOLO: test_case[] = KITS.map((k, kit) => ({ label: `1명 ${k.name}`, n: 1, close: true, kit }));
-const CASES = process.argv[3] === 'boss' ? BOSSES : process.argv[3] === 'kit' ? SOLO : [...DIVES, ...BOSSES];
+const CASES = process.argv[3] === 'boss' ? BOSSES : process.argv[3] === 'kit' ? SOLO : process.argv[3] === 'dive' ? DIVES : [...DIVES, ...BOSSES];
 interface row { floors: { time: number; boss: boolean }[]; deaths: string; at_boss: boolean; down: number }
 
 if (process.argv[4]) {
     const c = CASES[Number(process.argv[4])], from = Number(process.argv[5]);
     const rows: row[] = Array.from({ length: Math.min(CHUNK, N - from) }, (_, i) => {
         const r = play_lantern(c.n, from + i, c.close, c.boss ? { boss: c.boss, last: 10 } : { last: DEEP, kit: c.kit });
-        return { floors: r.floors, deaths: r.deaths, at_boss: r.s.floor === 10 && r.s.boss, down: avg(r.s.miners.map((m) => m.stats.rescued)) };
+        return { floors: r.floors, deaths: r.deaths, at_boss: !!r.s.plan[10] && r.s.cleared >= 9 && r.s.deepest >= 10, down: avg(r.s.miners.map((m) => m.stats.rescued)) };
     });
     process.stdout.write(JSON.stringify(rows));
 } else {

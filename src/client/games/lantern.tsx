@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { BLEED_S, HALL_NAMES, LANTERN_SEATS, MAP_H, MAP_W, PERKS, THEMES, USE_RANGE, type gear_view, type hall_rank, type hall_row, type hall_size, type lantern_event, type lantern_view } from '../../shared/lantern.ts';
+import { BLEED_S, HALL_NAMES, FIND_NAMES, LANTERN_SEATS, ODD, PERKS, THEMES, USE_RANGE, unpack_tiles, type find_kind, type gear_view, type hall_rank, type hall_row, type hall_size, type lantern_event, type lantern_view, type perk, type theme } from '../../shared/lantern.ts';
 import { ITEMS, KITS, RARITY, STAT_NAMES, def_of, memory_stats } from '../../shared/lantern-items.ts';
 import { NAME_MAX } from '../../shared/protocol.ts';
 import { jukebox, music_setting, sfx, toggle_music } from '../lantern-audio.ts';
@@ -7,7 +7,7 @@ import { get_name, my_token, read_setting, set_name, write_setting } from '../lo
 import { COLORS, Sprite, draw_hero } from '../sprite.tsx';
 import { go } from '../main.tsx';
 import { Sound } from '../room.tsx';
-import { draw_minimap, lantern_scene } from './lantern-draw.ts';
+import { MINI_H, MINI_W, draw_minimap, lantern_scene } from './lantern-draw.ts';
 import { Bag, Codex, ELEMENT_NAMES, Icon } from './lantern-bag.tsx';
 
 const PING_MS = 25000;
@@ -29,9 +29,18 @@ const HINTS = {
     hurt: 'HP가 낮다. R로 물약을 마시거나 횃불 곁에서 쉬어라',
     glint: '어둠 속 반짝임은 횃불 없이 캐야 값지다. 대신 그 소리에 몬스터가 깬다',
     fade: '횃불 빛이 닿아 어둠광석이 평범한 광석으로 바랬다',
+    finds: '버섯은 밟으면 따고, 항아리와 통은 스페이스로 깬다. 쓰레기 더미와 빛꽃은 E',
+    safe: '금고는 E로 연다. 여럿이면 빠르지만 소리에 몬스터가 깬다. 폭탄으로 따면 장비가 부서진다',
+    odd: '얼굴 모양의 이상한 벽이다. 횡재일 수도, 재앙일 수도 있다',
+    trap: '바닥의 가시를 밟지 마라. 덫은 동료가 풀어 줘야 한다',
+    plates: '봉인된 방이다. 여럿이면 양쪽 발판을 동시에, 혼자면 하나만 밟아도 열린다',
+    home: '화로를 켰다! 여기는 이제 쉼터다. 가방(I)에서 강화하고, 아래로 계속 파 내려가라',
+    skipped: '켜지 않고 지나친 화로가 있으면 어둠이 더 빨리 스며든다',
     combo: '연계 성공! 얼리기 다음 망치나 불, 돌진 다음 내리치기가 이어진다',
 };
 const HINT_KEY = 'hanpan_mine_hints';
+/** 쉼터를 스쳐 지날 때마다 곡이 바뀌면 어수선하다. 이만큼 머물러야 쉼터 곡으로 넘어간다 */
+const HOME_SONG_MS = 2500;
 
 interface seat { id: string; name: string; color: number; online: boolean; best: number; found: number; kit: number }
 interface toast { key: number; text: string; icon?: string; color?: string }
@@ -87,6 +96,7 @@ export function lantern_page({ code }: { code: string }) {
         const teach = (k: keyof typeof HINTS) => { if (told.has(k)) return; told.add(k); write_setting(HINT_KEY, [...told]); notify(HINTS[k], undefined, '#7DF5E1', HINT_MS); };
         const hear = (e: lantern_event) => {
             const mine = e.id === you;
+            if (e.e === 'clear') teach('home');
             if (e.e === 'hit' && e.k === 'shield') return sfx('block', 0.6);
             if (e.e === 'fade' || e.e === 'combo') teach(e.e);
             if (e.e === 'skill') return sfx(e.k!, mine ? 1 : 0.5);
@@ -115,7 +125,7 @@ export function lantern_page({ code }: { code: string }) {
                 if (m.t === 'room') {
                     you = m.you; write_setting(LAST_MINE, code);
                     set_link('on'); set_room(m); set_view(m.view);
-                    if (m.view) { stage.reset([...m.known].map(Number), m.view, m.you); m.view.events.forEach(hear); }
+                    if (m.view) { stage.reset(unpack_tiles(m.known), m.view, m.you); m.view.events.forEach(hear); }
                 } else if (m.t === 'gear') { set_gear(m.gear); stage.speed = m.gear.speed; }
                 else if (m.t === 'error') notify(m.text);
                 else if (m.t === 'rank') set_room((old) => old && { ...old, rank: m.rank });
@@ -123,6 +133,12 @@ export function lantern_page({ code }: { code: string }) {
                     stage.push(m.view, m.tiles); set_view(m.view); set_cooldowns(m.cooldowns);
                     m.view.events.forEach(hear); feel(m.view);
                     if (m.view.glints.length) teach('glint');
+                    if (m.view.finds.some((f: { kind: string }) => f.kind !== 'safe')) teach('finds');
+                    if (m.view.finds.some((f: { kind: string }) => f.kind === 'safe')) teach('safe');
+                    if (m.view.traps.length) teach('trap');
+                    if (m.view.plates.length) teach('plates');
+                    if (m.view.skipped) teach('skipped');
+                    if (m.tiles.some(([, t]: [number, number]) => t === ODD)) teach('odd');
                     m.cooldowns.forEach((c: number, i: number) => { if (!c && waits[i]) sfx('ready'); });
                     waits = m.cooldowns;
                 } else if (m.t === 'gone' || m.t === 'full') { closed = true; if (m.t === 'gone') write_setting(LAST_MINE, ''); set_link(m.t); }
@@ -140,7 +156,7 @@ export function lantern_page({ code }: { code: string }) {
     const act = (a: unknown) => send({ t: 'act', a });
     const phase = view?.phase;
     useEffect(() => {
-        if (phase !== 'play' && phase !== 'camp') return;
+        if (phase !== 'play') return;
         const held = new Set<string>();
         let last = '';
         const sync = () => {
@@ -178,7 +194,9 @@ export function lantern_page({ code }: { code: string }) {
     const low = phase === 'play' && me?.status === 'ok' && me.hp < me.max * LOW_HP;
     useEffect(() => { if (!low) return; sfx('danger'); const t = setInterval(() => sfx('danger'), 1400); return () => clearInterval(t); }, [low]);
     useEffect(() => { const j = music.current = new jukebox(); return () => j.close(); }, []);
-    const song = !phase || phase === 'camp' ? 'camp' : phase === 'dead' ? '' : view!.boss ? 'boss' : view!.theme;
+    const [rested, set_rested] = useState(false), home = !!me?.home;
+    useEffect(() => { const t = setTimeout(() => set_rested(home), HOME_SONG_MS); return () => clearTimeout(t); }, [home]);
+    const song = !phase ? 'camp' : phase === 'dead' ? '' : view!.boss ? 'boss' : rested ? 'camp' : view!.theme;
     useEffect(() => { music.current?.play(song); }, [song]);
 
     if (!name) return (
@@ -200,9 +218,8 @@ export function lantern_page({ code }: { code: string }) {
         <div class="lantern_sound"><Sound /><Music /></div>
         {!room && <p class="lantern_note">광산 {code}에 들어가는 중…</p>}
         {room && link === 'off' && <p class="lantern_note" role="status">다시 연결하는 중…</p>}
-        {room && view && phase === 'camp' && !open && <Camp room={room} view={view} act={act} open={set_open} />}
         {room && (!phase || phase === 'dead') && !open && <Panel room={room} view={view} gear={gear} start={(floor) => send({ t: 'start', floor })} pick={(n) => send({ t: 'kit', n })} />}
-        {open === 'bag' && gear && view && phase !== 'dead' && <Bag gear={gear} camp={phase === 'camp'} color={me?.color ?? 0} act={act} close={() => set_open('')} codex={() => set_open('codex')} />}
+        {open === 'bag' && gear && view && phase !== 'dead' && <Bag gear={gear} camp={home} color={me?.color ?? 0} act={act} close={() => set_open('')} codex={() => set_open('codex')} />}
         {open === 'codex' && gear && <Codex found={gear.found} close={() => set_open('')} back={() => set_open('bag')} />}
     </div>;
 }
@@ -219,8 +236,10 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
     const fallen = view.miners.find((m) => m.status === 'down' && m.id !== me.id), chest = view.chests.find((c) => !c.open && near(c));
     const bound = view.miners.find((m) => m.held && m.id !== me.id && !m.away);
     const play = view.phase === 'play', theme = THEMES[view.theme], rate = me.hp / me.max;
-    const light = me.status === 'down' ? '쓰러졌어요. 동료를 불러요' : me.status === 'dead' ? '불빛이 꺼졌어요. 쉼터에서 다시 일어나요' : me.held ? '붙잡혔다! 동료를 불러요' : !play ? '쉼터' : me.merged ? '등불이 합쳐졌다 · 피해 +20%' : me.safe ? '안전한 불빛 안' : '어둠이 스며든다!';
-    const tip = me.status !== 'ok' || !play ? null : fallen && near(fallen) ? `E를 누르고 있으면 ${fallen.name} 구조` : bound && near(bound) ? `E를 누르고 있으면 ${bound.name} 풀어 주기` : chest ? 'E를 누르면 상자 열기' : fallen ? `쓰러진 동료: ${fallen.name}` : view.hearth && near(view.hearth) ? (view.guarded ? '보스를 쓰러뜨려야 켤 수 있어요' : 'E를 누르고 있으면 화로 점화') : null;
+    const light = me.status === 'down' ? '쓰러졌어요. 동료를 불러요' : me.status === 'dead' ? '불빛이 꺼졌어요. 쉼터에서 다시 일어나요' : me.held ? '붙잡혔다! 동료를 불러요' : me.home ? '쉼터 · 몬스터가 들어오지 못한다' : me.merged ? '등불이 합쳐졌다 · 피해 +20%' : me.safe ? '안전한 불빛 안' : '어둠이 스며든다!';
+    const find = view.finds.filter((f) => ['bloom', 'junk', 'safe'].includes(f.kind) && near(f)).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+    const FIND_TIPS: Partial<Record<find_kind, string>> = { bloom: 'E를 누르고 있으면 따서 횃불로 (그대로 두면 안전한 빛)', junk: 'E를 누르고 있으면 뒤지기', safe: `E를 누르고 있으면 ${FIND_NAMES.safe} 열기 · 함께하면 빠르다` };
+    const tip = me.status !== 'ok' || !play ? null : fallen && near(fallen) ? `E를 누르고 있으면 ${fallen.name} 구조` : bound && near(bound) ? `E를 누르고 있으면 ${bound.name} 풀어 주기` : chest ? 'E를 누르면 상자 열기' : find ? FIND_TIPS[find.kind] : fallen ? `쓰러진 동료: ${fallen.name}` : view.hearth && near(view.hearth) ? (view.guarded ? '보스를 쓰러뜨려야 켤 수 있어요' : 'E를 누르고 있으면 화로 점화') : view.spare.some(near) ? 'E를 누르고 있으면 화로 점화 (쉼터가 하나 더 생긴다)' : me.home ? 'I로 가방을 열어 강화하고, 준비되면 아래로 파 내려가라' : null;
     const worn = (slot: 'weapon' | 'tool' | 'relic') => gear.bag.find((g) => g.uid === gear.sets[gear.set][slot]);
     const order = play ? boss_order(view, me) : null;
     return <>
@@ -234,8 +253,11 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
         {play && <div class="lantern_goal"><b>{view.floor}층 · {theme.name}</b>
             {view.boss ? <><span>{view.boss.name}</span><span class={`lantern_boss${view.boss.shield ? ' is_shield' : ''}`}><i style={{ width: `${view.boss.hp / view.boss.max * 100}%` }} /></span></>
                 : <span>{view.guarded ? `보스가 화로를 지킨다 · ${view.hint}` : view.hearth ? '화로를 켜라. 몬스터가 몰려온다' : `화로를 찾아라 · ${view.hint}에서 온기`}</span>}
-            {view.theme !== 'cave' && !view.boss && <small>{theme.rule} ({theme.advice})</small>}</div>}
-        <canvas ref={map} class="lantern_map" width={MAP_W} height={MAP_H} aria-label="미니맵" />
+            {view.omen && !view.boss && <small class="is_hot">{view.omen.floor}층에 {view.omen.name} · 약점 {ELEMENT_NAMES[view.omen.weak]}</small>}
+            {me.home && view.below ? <span class="lantern_ways">{(['왼쪽 아래', '오른쪽 아래'] as const).map((side, n) => { const b = (view.below as { theme: theme; perk: perk }[])[n], t = THEMES[b.theme]; return <em key={side} class={`t_${b.theme}`}><b>{side}</b> {t.name}<small>{t.rule}<br />{PERKS[b.perk].rule}</small></em>; })}</span>
+                : view.skipped > 0 ? <small class="is_hot">켜지 않은 화로 {view.skipped}곳 · 어둠이 더 짙다</small>
+                : view.theme !== 'cave' && !view.boss && <small>{theme.rule} ({theme.advice})</small>}</div>}
+        <canvas ref={map} class="lantern_map" width={MINI_W} height={MINI_H} aria-label="미니맵" />
         {tip && <p class="lantern_tip">{tip}</p>}
         <ul class="lantern_mats">{([['m_ore', '광석', gear.ore], ['m_wood', '나무', gear.wood], ['m_gel', '점액', gear.gel], ['m_crystal', '수정', gear.crystal]] as [string, string, number][]).map(([id, name, n]) => <li key={id} title={name}><Icon id={id} size={32} /><span>{name}</span><b key={n}>{n}</b></li>)}</ul>
         <div class="lantern_core">
@@ -255,7 +277,7 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
         <div class="lantern_sets">
             {['Z', 'X', 'C'].map((k, n) => <button key={k} class={gear.set === n ? 'is_on' : ''} onClick={(e) => { act({ type: 'set', n }); e.currentTarget.blur(); }}><kbd>{k}</kbd>{(['weapon', 'hat', 'suit', 'shoes'] as const).map((s) => { const g = gear.bag.find((x) => x.uid === gear.sets[n][s]); return g ? <Icon key={s} id={g.id} size={24} /> : <span key={s} class="is_empty" />; })}</button>)}
             <button onClick={(e) => { open('bag'); e.currentTarget.blur(); }}><kbd>I</kbd> 가방 {gear.bag.length}</button>
-            <small>WASD 이동 · 스페이스 공격·채굴 · E 점화·구조·상자</small>
+            <small>WASD 이동 · 스페이스 공격·채굴 · E 점화·구조·열기</small>
         </div>
     </>;
 }
@@ -271,23 +293,6 @@ function boss_order(view: lantern_view, me: lantern_view['miners'][number]): { t
     return b.stun ? { text: '보스가 쓰러졌다! 지금 총공격', hot: false } : null;
 }
 
-/** 층 사이의 쉼터. 시간에 쫓기지 않고 강화하고 다음 길을 고른다 */
-function Camp({ room, view, act, open }: { room: mine_room; view: lantern_view; act: (a: unknown) => void; open: (o: 'bag') => void }) {
-    const mine = view.miners.find((m) => m.id === room.you)?.vote, waiting = view.miners.filter((m) => !m.away && m.vote === null);
-    return <section class="lantern_camp">
-        <h1>{view.floor}층에 불이 켜졌다</h1>
-        {view.omen && <div class="lantern_omen"><Icon id={view.omen.kind} size={72} /><div>
-            <b>{view.next_boss ? '다음 층에' : `${view.omen.floor}층에`} {view.omen.name}{view.next_boss ? '이 기다린다' : '의 울음이 들린다'}</b>
-            <span>약점은 <b>{ELEMENT_NAMES[view.omen.weak]}</b>. {view.omen.tip}.</span>
-            {view.next_boss && <small>약점을 찌르는 무기가 없던 사람은 하나씩 받았어요. 가방에서 꺼내 드세요.</small>}</div></div>}
-        <p class="lantern_pick"><b>{mine === null ? '아래에서 갈 길을 눌러 고르세요' : '골랐어요. 다시 누르면 바꿀 수 있어요'}</b> <span>{view.miners.filter((m) => !m.away && m.vote !== null).length}/{view.miners.filter((m) => !m.away).length}명 선택{view.wait !== null && waiting.length > 0 && ` · ${view.wait}초 뒤 출발`}</span></p>
-        <div class="lantern_exits">{view.exits.map((x, n) => { const t = THEMES[x.theme], p = PERKS[x.perk]; return <button key={n} class={`t_${x.theme}${mine === n ? ' is_on' : ''}`} onClick={() => act({ type: 'vote', n: mine === n ? null : n })}>
-            <b>{t.name}</b><span>{t.clue}</span><span>{p.clue}</span><small>{t.rule}<br />{p.rule}<br />추천: {t.advice}</small>
-            <em>{view.miners.filter((m) => m.vote === n).map((m) => <i key={m.id} style={{ background: COLORS[m.color][0] }}>{m.name}</i>)}</em></button>; })}</div>
-        <div class="row"><button class="btn line" onClick={() => open('bag')}>가방 열고 강화하기 (I)</button>{mine !== null && waiting.length > 0 && <span>{waiting.map((m) => m.name).join(', ')} 기다리는 중</span>}</div>
-    </section>;
-}
-
 function Panel({ room, view, gear, start, pick }: { room: mine_room; view: lantern_view | null; gear: gear_view | null; start: (floor: number) => void; pick: (n: number) => void }) {
     const [copied, set_copied] = useState(false);
     const host = room.you === room.host, me = room.members.find((m) => m.id === room.you);
@@ -295,17 +300,17 @@ function Panel({ room, view, gear, start, pick }: { room: mine_room; view: lante
     async function invite() { try { await navigator.clipboard.writeText(url); set_copied(true); setTimeout(() => set_copied(false), 2000); } catch { prompt('이 주소를 복사해 보내세요', url); } }
     return <section class="lantern_panel">
         {view ? <>
-            <h1>{view.floor}층에서 등불이 꺼졌다</h1>
-            <p>{Math.floor(view.total / 60)}분 {Math.floor(view.total % 60)}초 동안 {view.floor - 1}개 층을 밝혔어요. 장비는 잃었지만 도감 보너스와 광석 {Math.floor((gear?.ore ?? 0) * 0.2)}개는 남아요.</p>
+            <h1>{view.cleared + 1}층에서 등불이 꺼졌다</h1>
+            <p>{Math.floor(view.total / 60)}분 {Math.floor(view.total % 60)}초 동안 {view.cleared}층까지 밝혔어요. 장비는 잃었지만 도감 보너스와 광석 {Math.floor((gear?.ore ?? 0) * 0.2)}개는 남아요.</p>
             {room.rank && <p class="lantern_record">명예의 전당 {HALL_NAMES[room.rank.size]} <b>{room.rank.rank}위</b> ({room.rank.floor}층)</p>}
             <table><thead><tr><th>이름</th><th>처치</th><th>피해</th><th>채굴</th><th>구조</th></tr></thead>
                 <tbody>{view.miners.map((m) => <tr key={m.id}><th>{m.name}</th><td>{m.stats.kills}</td><td>{m.stats.damage}</td><td>{m.stats.dug}</td><td>{m.stats.rescued}</td></tr>)}</tbody></table>
         </> : <>
             <h1>마지막 등불</h1>
-            <ul class="lantern_keys">{[['WASD', '이동'], ['스페이스', '공격·채굴'], ['E', '점화·구조·상자'], ['Q', '횃불'], ['R', '물약'], ['1 2 3', '스킬'], ['Z X C', '세트'], ['I', '가방']].map(([k, text]) => <li key={k}><kbd>{k}</kbd>{text}</li>)}</ul>
+            <ul class="lantern_keys">{[['WASD', '이동'], ['스페이스', '공격·채굴'], ['E', '점화·구조·열기'], ['Q', '횃불'], ['R', '물약'], ['1 2 3', '스킬'], ['Z X C', '세트'], ['I', '가방']].map(([k, text]) => <li key={k}><kbd>{k}</kbd>{text}</li>)}</ul>
             <ul class="lantern_rules">
                 <li>불빛 밖에서는 HP가 줄어요. 둘이 붙으면 등불이 합쳐져 안전하고 더 세져요.</li>
-                <li>화로를 찾아 켜면 한 층을 깨요. 10층마다 보스가 기다려요.</li>
+                <li>광산은 아래로 끝없이 이어져요. 층마다 화로를 켜면 그 자리가 쉼터가 되고, 10층마다 보스가 기다려요.</li>
                 <li>장비마다 스킬이 달라요. 가방(I)에서 세트를 만들고 Z, X, C로 갈아입으세요.</li>
                 <li>처음 얻은 장비는 도감에 새겨져, 죽어도 작은 보너스가 영원히 남아요.</li>
                 <li>쓰러진 동료는 {BLEED_S}초 안에 구할 수 있어요. 혼자면 바로 끝이에요.</li>

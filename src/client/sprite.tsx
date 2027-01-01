@@ -8,10 +8,8 @@ const PALETTE = art.palette as Record<string, string>;
 export const COLORS = [['#D9432F', '#93261C'], ['#2F78C4', '#1D4B80'], ['#3C9A5F', '#22633B'], ['#8A55B8', '#57317A'], ['#E58A1F', '#9C5610'], ['#D65C93', '#93365F']];
 const cache = new Map<string, string>();
 
-export function draw(id: string, color = 0): string {
-    const key = `${id}:${color}`;
-    const hit = cache.get(key);
-    if (hit) return hit;
+/** 그림 주소가 아니라 캔버스가 바로 필요할 때 쓴다. 이미지는 늦게 열려서 한 번만 굽는 바닥에는 쓸 수 없다 */
+export function paint(id: string, color = 0): HTMLCanvasElement {
     const grid = SPRITES[id] ?? [];
     const c = document.createElement('canvas');
     c.width = c.height = grid.length || 16;
@@ -21,7 +19,13 @@ export function draw(id: string, color = 0): string {
         g.fillStyle = ch === 'A' ? COLORS[color][0] : ch === 'B' ? COLORS[color][1] : PALETTE[ch] ?? '#f0f';
         g.fillRect(x, y, 1, 1);
     }));
-    const url = c.toDataURL();
+    return c;
+}
+export function draw(id: string, color = 0): string {
+    const key = `${id}:${color}`;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const url = paint(id, color).toDataURL();
     cache.set(key, url);
     return url;
 }

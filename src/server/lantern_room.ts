@@ -4,7 +4,7 @@ import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
 import { KITS } from '../shared/lantern-items.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
-import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
+import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_names_of, hall_size_of, input_lantern, leave_miner, pack_tiles, unpack_tiles, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
 
 interface person { id: string; token: string; who: string; name: string; color: number; page: page; kit: number }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number;
@@ -40,6 +40,8 @@ export class lantern_room extends DurableObject<env_vars> {
         ctx.blockConcurrencyWhile(async () => {
             this.data = (await ctx.storage.get<room_data>('room')) ?? null;
             if (this.data && (await ctx.storage.get<number>('version')) !== STATE_VERSION) { this.data.state = null; this.data.people = []; this.data.host = ''; }
+            const s = this.data?.state as any;
+            if (s) { s.tiles = unpack_tiles(s.tiles); s.known = unpack_tiles(s.known); }
         });
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     }
@@ -96,7 +98,7 @@ export class lantern_room extends DurableObject<env_vars> {
 
     // ---- 내부 ----
 
-    going() { const p = this.data?.state?.phase; return p === 'play' || p === 'camp'; }
+    going() { return this.data?.state?.phase === 'play'; }
     book() { return this.env.BOOK.get(this.env.BOOK.idFromName('book')); }
     scale() { return Number(this.env.TIME_SCALE) || 1; }
     game_ctx(): game_ctx { return { now: Date.now(), rng: Math.random, scale: this.scale() }; }
@@ -138,21 +140,17 @@ export class lantern_room extends DurableObject<env_vars> {
     tick() {
         const s = this.data?.state;
         if (!s) return this.stop();
-        const { phase, floor } = s;
+        const { phase, cleared } = s;
         // 시험용 배속에서는 한 걸음을 크게 하지 않고 여러 번 걷는다. 크게 걸으면 벽을 뚫는다
-        for (let i = Math.max(1, Math.round(1 / this.scale())); i > 0 && s.phase === phase && s.floor === floor; i--) tick_lantern(s, 1 / TICK_HZ, this.game_ctx());
+        for (let i = Math.max(1, Math.round(1 / this.scale())); i > 0 && s.phase === phase && s.cleared === cleared; i--) tick_lantern(s, 1 / TICK_HZ, this.game_ctx());
         this.keep_learned();
-        if (s.phase !== phase || s.floor !== floor) {
-            if (s.phase !== 'play') this.settle();
+        if (s.phase !== phase || s.cleared !== cleared) {
+            this.settle();
             this.ctx.waitUntil(this.save());
         } else if (Date.now() - this.saved_at > SAVE_MS) this.ctx.waitUntil(this.save());
-        // 새 층은 지도가 통째로 바뀌므로 바뀐 칸 대신 전부 다시 보낸다
-        if (s.floor !== floor) this.send_room();
-        else {
-            const tiles = s.changed.map((i) => [i, s.known[i]]);
-            this.each((ws, you) => { this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles, cooldowns: view_cooldowns(s, you) }); this.send_gear(ws, you); });
-            this.sent_all();
-        }
+        const tiles = s.changed.map((i) => [i, s.known[i]]);
+        this.each((ws, you) => { this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles, cooldowns: view_cooldowns(s, you) }); this.send_gear(ws, you); });
+        this.sent_all();
         if (s.phase === 'dead') this.stop();
     }
 
@@ -172,8 +170,8 @@ export class lantern_room extends DurableObject<env_vars> {
 
     settle() {
         const d = this.data!, s = d.state!;
-        if (s.phase === 'camp') this.ctx.waitUntil(this.record());
-        const cleared = s.phase === 'dead' ? s.floor - 1 : s.floor;
+        if (s.phase === 'play') this.ctx.waitUntil(this.record());
+        const cleared = s.cleared;
         for (const p of d.people) {
             const m = s.miners.find((x) => x.id === p.id);
             if (!m) continue;
@@ -186,7 +184,7 @@ export class lantern_room extends DurableObject<env_vars> {
         const d = this.data!, s = d.state!, run = d.run;
         // 개발용으로 깊은 층부터 시작한 판은 기록이 아니다
         if (!run || s.first > 1) return;
-        const size = hall_size_of(s), floor = s.floor;
+        const size = hall_size_of(s), floor = s.cleared;
         const rank = await this.book().record(run, size, floor, Math.round(s.total), hall_names_of(s));
         // 답을 기다리는 사이에 새 판을 시작했을 수 있다
         if (this.data?.run !== run) return;
@@ -270,7 +268,7 @@ export class lantern_room extends DurableObject<env_vars> {
         const d = this.data!, s = d.state;
         const on = this.online(except);
         const members = d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, online: on.has(id), best: page.best, found: page.found.length }));
-        this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.join('') : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
+        this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? pack_tiles(s.known) : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
         this.sent_all();
     }
 
@@ -281,7 +279,8 @@ export class lantern_room extends DurableObject<env_vars> {
         d.expire_at = this.saved_at + (this.going() ? RUN_MS : IDLE_MS);
         // path 는 금방 다시 만들 수 있고 Infinity 가 많아 저장할 값어치가 없다
         await this.ctx.storage.put('version', STATE_VERSION);
-        await this.ctx.storage.put('room', { ...d, state: d.state && { ...d.state, path: [], path_at: 0, events: [], changed: [] } });
+        // 지도는 내려갈수록 길어진다. 한 번에 저장할 수 있는 크기가 정해져 있어 칸마다 글자 하나로 줄인다
+        await this.ctx.storage.put('room', { ...d, state: d.state && { ...d.state, tiles: pack_tiles(d.state.tiles), known: pack_tiles(d.state.known), path: new Map(), path_at: 0, seen: new Set(), events: [], changed: [] } });
         const busy = this.going() && this.online().size > 0;
         await this.ctx.storage.setAlarm(busy ? this.saved_at + SAVE_MS * 3 : d.expire_at);
     }
