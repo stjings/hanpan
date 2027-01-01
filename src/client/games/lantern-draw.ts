@@ -177,8 +177,10 @@ export class lantern_scene {
             // 맞으면 아픈 것과 붙잡히는 것은 피해야 할 절박함이 달라 색을 나눈다
             g.fillStyle = z.hold ? 'rgba(150,70,255,.28)' : 'rgba(255,50,30,.22)'; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
             g.fillStyle = z.hold ? 'rgba(196,139,255,.5)' : 'rgba(255,90,40,.4)'; g.beginPath(); g.arc(p.x, p.y, r * z.rate, 0, 7); g.fill();
-            // 색을 못 가려도 알 수 있게 모양도 다르게 한다
-            if (z.hold) { g.strokeStyle = '#F0D9FF'; g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.stroke(); g.setLineDash([]); }
+            // 붉은 용암 바닥에서는 색만으로 안 보이고, 색을 못 가리는 사람도 있다. 어두운 선 위에 밝은 선을 두르고 모양도 달리한다
+            g.beginPath(); g.arc(p.x, p.y, r, 0, 7);
+            g.strokeStyle = 'rgba(20,8,12,.7)'; g.lineWidth = 3; g.stroke();
+            g.strokeStyle = z.hold ? '#F0D9FF' : '#FFD9B0'; g.lineWidth = z.hold ? 2 : 1; if (z.hold) g.setLineDash([5, 4]); g.stroke(); g.setLineDash([]);
         }
         // 아래쪽에 있는 것이 앞에 보이도록 세로 위치 순으로 그린다
         const things: { y: number; run: () => void }[] = [];

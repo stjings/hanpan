@@ -1,5 +1,8 @@
-import music from './lantern-music.json';
+import { make_band } from './lantern-band.ts';
 import { read_setting, sound, sound_out, write_setting } from './local.ts';
+
+const TURN_MS = 200;
+const CALM_MS = 5000;
 
 /** 파일 없이 그 자리에서 소리를 만든다. w 파형, f 시작 음높이, to 끝 음높이, t 길이(초), v 크기, at 늦게 시작(초) */
 interface beep { w: OscillatorType | 'noise'; f: number; to?: number; t: number; v: number; at?: number }
@@ -51,6 +54,19 @@ const SFX: Record<string, beep[]> = {
     fade: [{ w: 'sine', f: 700, to: 350, t: 0.3, v: 0.06 }],
     boss_down: [0, 5, 9, 12, 17, 21, 24].map((n, i) => ({ w: 'square' as const, f: 349 * 2 ** (n / 12), t: 0.34, v: 0.06, at: i * 0.11 })),
     clear: [0, 4, 7, 12].map((n, i) => ({ w: 'triangle' as const, f: 392 * 2 ** (n / 12), t: 0.5, v: 0.13, at: i * 0.12 })),
+    pick: [{ w: 'noise', f: 2400, to: 900, t: 0.07, v: 0.1 }, { w: 'triangle', f: 587, to: 880, t: 0.12, v: 0.12, at: 0.03 }],
+    smash: [{ w: 'noise', f: 2600, to: 500, t: 0.16, v: 0.2 }, { w: 'triangle', f: 300, to: 140, t: 0.1, v: 0.14 }, { w: 'noise', f: 3200, to: 1400, t: 0.07, v: 0.08, at: 0.1 }],
+    rummage: [0, 0.09, 0.2].map((at, i) => ({ w: 'noise' as const, f: 1300 + i * 400, to: 500, t: 0.09, v: 0.12, at })),
+    unlock: [{ w: 'noise', f: 3000, to: 1500, t: 0.04, v: 0.16 }, { w: 'triangle', f: 150, to: 90, t: 0.25, v: 0.24, at: 0.08 }, ...[0, 7, 12, 16].map((n, i) => ({ w: 'triangle' as const, f: 523 * 2 ** (n / 12), t: 0.28, v: 0.1, at: 0.25 + i * 0.08 }))],
+    crank: [{ w: 'noise', f: 1800, to: 900, t: 0.05, v: 0.16 }, { w: 'triangle', f: 210, to: 170, t: 0.07, v: 0.16 }, { w: 'noise', f: 1500, to: 800, t: 0.05, v: 0.13, at: 0.12 }],
+    ambush: [{ w: 'noise', f: 500, to: 2400, t: 0.16, v: 0.2 }, { w: 'sawtooth', f: 180, to: 420, t: 0.18, v: 0.09 }],
+    dud: [{ w: 'triangle', f: 294, to: 277, t: 0.14, v: 0.13 }, { w: 'triangle', f: 220, to: 165, t: 0.3, v: 0.13, at: 0.15 }],
+    charred: [{ w: 'noise', f: 1600, to: 200, t: 0.35, v: 0.16 }, { w: 'triangle', f: 196, to: 98, t: 0.3, v: 0.12 }],
+    lucky: [0, 4, 9, 12].map((n, i) => ({ w: 'triangle' as const, f: 587 * 2 ** (n / 12), t: 0.24, v: 0.13, at: i * 0.07 })),
+    cursed: [0, -1, -6].map((n, i) => ({ w: 'triangle' as const, f: 247 * 2 ** (n / 12), t: 0.28, v: 0.17, at: i * 0.11 })),
+    spike: [{ w: 'noise', f: 4200, to: 1400, t: 0.08, v: 0.18 }, { w: 'triangle', f: 900, to: 420, t: 0.1, v: 0.12 }],
+    snare: [{ w: 'noise', f: 2400, to: 300, t: 0.12, v: 0.26 }, { w: 'triangle', f: 160, to: 80, t: 0.25, v: 0.24 }, { w: 'triangle', f: 660, to: 620, t: 0.1, v: 0.12, at: 0.18 }, { w: 'triangle', f: 660, to: 620, t: 0.1, v: 0.12, at: 0.34 }],
+    vault: [{ w: 'noise', f: 300, to: 90, t: 0.9, v: 0.26 }, { w: 'triangle', f: 70, to: 52, t: 0.8, v: 0.26 }, ...[0, 7, 12, 19].map((n, i) => ({ w: 'triangle' as const, f: 392 * 2 ** (n / 12), t: 0.5, v: 0.11, at: 0.5 + i * 0.11 }))],
     floor: [{ w: 'triangle', f: 196, to: 98, t: 0.6, v: 0.18 }, { w: 'noise', f: 600, to: 120, t: 0.5, v: 0.1 }],
 };
 
@@ -90,56 +106,24 @@ export function sfx(name: string, loud = 1) {
 
 // ---- 배경음악 ----
 
-type note = [number, number, number];
-interface song { bpm: number; steps: number; lead: note[]; pad: note[]; bass: note[]; kick: number[]; snare: number[]; hat: number[] }
-const SONGS = music as unknown as Record<string, song>;
-const MUSIC_VOLUME = 0.5;
-const AHEAD_S = 0.25;
-const pitch = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
-
 export const music_setting = { on: read_setting('hanpan_music', true) };
 export const toggle_music = () => { music_setting.on = !music_setting.on; write_setting('hanpan_music', music_setting.on); };
 
-/** 타이머는 자주 늦는다. 그래서 타이머로는 조금 앞의 음표를 예약만 하고, 박자는 소리 장치의 시계에 맡긴다 */
+/** 악단은 소리 장치가 있어야 만들 수 있는데, 소리 장치는 사용자가 화면을 눌러야 생긴다. 그래서 틀 곡만 적어 두고 준비되면 튼다 */
 export class jukebox {
-    want = ''; now = ''; step = 0; at = 0; bus: GainNode | null = null;
-    timer = setInterval(() => this.pump(), 60);
-    play(name: string) { this.want = name; }
-    close() { clearInterval(this.timer); this.hush(0.3); }
-    hush(t: number) {
-        const ctx = this.bus?.context, old = this.bus;
-        if (!ctx || !old) return;
-        old.gain.cancelScheduledValues(ctx.currentTime); old.gain.setTargetAtTime(0, ctx.currentTime, t);
-        setTimeout(() => old.disconnect(), 3000);
-        this.bus = null; this.now = '';
-    }
-    pump() {
-        const ctx = sound_out(), name = sound.on && music_setting.on ? this.want : '';
-        if (name !== this.now) this.hush(0.4);
-        const song = SONGS[name];
-        if (!ctx || !song) return;
-        if (!this.bus) {
-            this.bus = ctx.createGain(); this.bus.gain.setValueAtTime(0.0001, ctx.currentTime); this.bus.gain.linearRampToValueAtTime(MUSIC_VOLUME, ctx.currentTime + 1.5);
-            this.bus.connect(ctx.destination);
-            this.now = name; this.step = 0; this.at = ctx.currentTime + 0.1;
-        }
-        const beat = 60 / song.bpm / 4;
-        // 탭을 숨겨 두면 타이머가 거의 멈춘다. 밀린 음표를 한꺼번에 쏟지 않고 지금부터 이어 간다
-        if (this.at < ctx.currentTime - 0.2) this.at = ctx.currentTime + 0.05;
-        while (this.at < ctx.currentTime + AHEAD_S) {
-            for (const [s, m, l] of song.lead) if (s === this.step) this.tone(ctx, 'square', m, l * beat, 0.05, 2200);
-            for (const [s, m, l] of song.pad) if (s === this.step) this.tone(ctx, 'triangle', m, l * beat, 0.055, 1400);
-            for (const [s, m, l] of song.bass) if (s === this.step) this.tone(ctx, 'triangle', m, l * beat, 0.2, 900);
-            if (song.kick.includes(this.step)) voice(ctx, { w: 'sine', f: 130, to: 42, t: 0.16, v: 0.4 }, this.at, this.bus);
-            if (song.snare.includes(this.step)) voice(ctx, { w: 'noise', f: 2400, to: 900, t: 0.13, v: 0.14 }, this.at, this.bus);
-            if (song.hat.includes(this.step)) voice(ctx, { w: 'noise', f: 9000, t: 0.035, v: 0.045 }, this.at, this.bus);
-            this.step = (this.step + 1) % song.steps; this.at += beat;
-        }
-    }
-    tone(ctx: AudioContext, w: OscillatorType, midi: number, len: number, v: number, cut: number) {
-        const osc = ctx.createOscillator(), vol = ctx.createGain(), low = ctx.createBiquadFilter(), t = this.at;
-        osc.type = w; osc.frequency.value = pitch(midi); low.type = 'lowpass'; low.frequency.value = cut;
-        vol.gain.setValueAtTime(0.0001, t); vol.gain.linearRampToValueAtTime(v, t + 0.015); vol.gain.setValueAtTime(v, t + Math.max(0.02, len * 0.6)); vol.gain.linearRampToValueAtTime(0.0001, t + len);
-        osc.connect(low).connect(vol).connect(this.bus!); osc.start(t); osc.stop(t + len + 0.02);
+    want = ''; now = ''; heat = 0; calm_at = 0; band: ReturnType<typeof make_band> | null = null;
+    timer = setInterval(() => this.turn(), TURN_MS);
+    play(name: string) { this.want = name; this.turn(); }
+    /** 몬스터가 잠깐 멀어질 때마다 북이 끊기면 어수선하다. 싸움이 끝나고도 조금 더 이어 간다 */
+    fight(on: boolean) { if (on) this.calm_at = performance.now() + CALM_MS; }
+    close() { clearInterval(this.timer); this.band?.close(); }
+    turn() {
+        const ctx = sound_out(), name = ctx && music_setting.on ? this.want : '';
+        if (ctx) this.band ??= make_band(ctx, ctx.destination);
+        if (!this.band) return;
+        this.band.set_heat(performance.now() < this.calm_at ? 1 : 0);
+        if (name === this.now) return;
+        this.now = name;
+        if (name) this.band.play(name); else this.band.stop();
     }
 }

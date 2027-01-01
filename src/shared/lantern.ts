@@ -63,7 +63,7 @@ const MARK_S = 3.5;
 /** 서로 다른 사람이 이어 주면 더 세다. 혼자서도 세트를 바꿔 이을 수는 있다 */
 const COMBO_TEAM = 1.3;
 /** 사람 수별 보스 체력 배수. 혼자면 훨씬 약하다 */
-const BOSS_HP = [0.33, 0.7, 1.75, 2.5];
+const BOSS_HP = [0.33, 0.7, 1.5, 2.3];
 const BOSS_SOLO_DAMAGE = 0.5;
 /** 혼자면 몬스터를 나눠 맡을 사람이 없다 */
 const SOLO_CROWD = 0.8;

@@ -41,6 +41,7 @@ const HINTS = {
 const HINT_KEY = 'hanpan_mine_hints';
 /** 쉼터를 스쳐 지날 때마다 곡이 바뀌면 어수선하다. 이만큼 머물러야 쉼터 곡으로 넘어간다 */
 const HOME_SONG_MS = 2500;
+const FIGHT_RANGE = 6;
 
 interface seat { id: string; name: string; color: number; online: boolean; best: number; found: number; kit: number }
 interface toast { key: number; text: string; icon?: string; color?: string }
@@ -115,6 +116,8 @@ export function lantern_page({ code }: { code: string }) {
             const struck = v.events.some((e) => e.e === 'hurt' && e.id === you);
             if (me.hp < hp && !struck) { drained += hp - me.hp; if (drained >= DRAIN_STEP) { sfx('drain'); stage.react({ e: 'hurt', x: me.x, y: me.y, n: Math.round(drained) }); drained = 0; } }
             hp = me.hp;
+            // 큰 놈은 늘 달아올라 있으면 금세 무뎌진다. 체력이 반 아래로 내려가면 몰아친다
+            music.current?.fight(v.boss ? v.boss.hp < v.boss.max / 2 : v.mobs.some((o) => o.awake && !o.frozen && Math.hypot(o.x - me.x, o.y - me.y) < FIGHT_RANGE));
         };
         const connect = () => {
             const s = ws.current = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/lantern/${code}/ws`);
