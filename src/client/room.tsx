@@ -64,6 +64,9 @@ export function room_page({ code }: { code: string }) {
         play(mine === 0 ? 'great' : 'good');
     }, [!!results, room?.round]);
 
+    // 휴대폰에서는 시작 버튼이 아래쪽에 있어, 그대로 두면 새 화면의 중간부터 보인다
+    useEffect(() => { scrollTo(0, 0); }, [room?.playing, room?.round]);
+
     if (!name) return (
         <form class="gate" onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (v) { set_name(v); save_name(v); } }}>
             <Sprite id="hero" size={96} />
