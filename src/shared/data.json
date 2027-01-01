@@ -1,0 +1,440 @@
+{
+  "relics": [
+    {
+      "id": "r01",
+      "name": "불패의 딱지",
+      "kind": "toy",
+      "rarity": 1,
+      "base": 12,
+      "line": "한 번도 안 졌습니다. 오늘 접었거든요.",
+      "look": "Folded red and blue paper square with creased corners"
+    },
+    {
+      "id": "r02",
+      "name": "구슬왕의 왕구슬",
+      "kind": "toy",
+      "rarity": 1,
+      "base": 15,
+      "line": "안에 든 용은 아직 부화 전입니다.",
+      "look": "Large translucent teal marble with swirling golden dragon inside"
+    },
+    {
+      "id": "r03",
+      "name": "복수의 물총",
+      "kind": "toy",
+      "rarity": 2,
+      "base": 19,
+      "line": "방아쇠를 당기면 뒤로 나갑니다.",
+      "look": "Chunky yellow water pistol with backward green nozzle"
+    },
+    {
+      "id": "r04",
+      "name": "야광 공룡알",
+      "kind": "toy",
+      "rarity": 2,
+      "base": 23,
+      "line": "불을 끄면 하나씩 늘어납니다.",
+      "look": "Cracked lime green glowing egg with tiny purple claws"
+    },
+    {
+      "id": "r05",
+      "name": "무한회전 팽이",
+      "kind": "toy",
+      "rarity": 3,
+      "base": 32,
+      "line": "멈추는 법은 별도 경매로 진행합니다.",
+      "look": "Spinning cobalt metal top with orange sparks and spiral trails"
+    },
+    {
+      "id": "r06",
+      "name": "전설의 합체로봇",
+      "kind": "toy",
+      "rarity": 4,
+      "base": 46,
+      "line": "오른팔을 찾느라 삼 대가 걸렸습니다.",
+      "look": "Blocky red blue combining robot with oversized golden right arm"
+    },
+    {
+      "id": "r07",
+      "name": "왕의 귀이개",
+      "kind": "royal",
+      "rarity": 1,
+      "base": 13,
+      "line": "충신의 말이 안 들린 이유가 여기 있죠.",
+      "look": "Slender golden ear pick with tiny jade crown handle"
+    },
+    {
+      "id": "r08",
+      "name": "공주의 비상금함",
+      "kind": "royal",
+      "rarity": 1,
+      "base": 16,
+      "line": "흔들어 보셔도 됩니다. 이미 털었습니다.",
+      "look": "Small pink treasure chest with gold trim and broken lock"
+    },
+    {
+      "id": "r09",
+      "name": "옥새맛 도장",
+      "kind": "royal",
+      "rarity": 2,
+      "base": 20,
+      "line": "찍으면 일단 다들 조용해집니다.",
+      "look": "Square jade seal with curled dragon and red ink base"
+    },
+    {
+      "id": "r10",
+      "name": "왕실 전용 효자손",
+      "kind": "royal",
+      "rarity": 2,
+      "base": 24,
+      "line": "등을 긁다가 후계자를 지명한 물건입니다.",
+      "look": "Long ivory backscratcher with golden hand and crimson tassel"
+    },
+    {
+      "id": "r11",
+      "name": "반란 감지 왕관",
+      "kind": "royal",
+      "rarity": 3,
+      "base": 30,
+      "line": "요즘은 가족 모임에서도 울리더군요.",
+      "look": "Golden spiked crown with flashing ruby and red warning rays"
+    },
+    {
+      "id": "r12",
+      "name": "황금 용의 여의주",
+      "kind": "royal",
+      "rarity": 4,
+      "base": 48,
+      "line": "용이 잠깐 맡긴 건데 연락이 안 됩니다.",
+      "look": "Radiant golden orb gripped by emerald dragon claws"
+    },
+    {
+      "id": "r13",
+      "name": "한 짝뿐인 양말",
+      "kind": "cursed",
+      "rarity": 1,
+      "base": 12,
+      "line": "나머지 한 짝은 낙찰자 댁에 있습니다.",
+      "look": "Lonely purple striped sock leaking wispy green smoke"
+    },
+    {
+      "id": "r14",
+      "name": "새벽 세시 종",
+      "kind": "cursed",
+      "rarity": 1,
+      "base": 14,
+      "line": "알람을 꺼도 출근할 때까지 울립니다.",
+      "look": "Tarnished brass bell with violet eye and black ribbon"
+    },
+    {
+      "id": "r15",
+      "name": "눈치 보는 거울",
+      "kind": "cursed",
+      "rarity": 2,
+      "base": 18,
+      "line": "방금 웃으신 분, 거울은 안 웃던데요.",
+      "look": "Oval silver mirror with sideways eyes and cracked lavender glass"
+    },
+    {
+      "id": "r16",
+      "name": "빚 갚는 부적",
+      "kind": "cursed",
+      "rarity": 2,
+      "base": 22,
+      "line": "빚이 사라집니다. 친구한테 옮겨갑니다.",
+      "look": "Yellow paper talisman with scarlet markings and ghostly coins"
+    },
+    {
+      "id": "r17",
+      "name": "열세 번째 주사위",
+      "kind": "cursed",
+      "rarity": 3,
+      "base": 33,
+      "line": "여섯 면인데 자꾸 칠이 나옵니다.",
+      "look": "Black bone die with seven glowing crimson pips"
+    },
+    {
+      "id": "r18",
+      "name": "소원 반품 항아리",
+      "kind": "cursed",
+      "rarity": 4,
+      "base": 44,
+      "line": "첫사랑을 돌려달랬더니 편지만 왔습니다.",
+      "look": "Obsidian jar with golden cracks and escaping pink spirits"
+    },
+    {
+      "id": "r19",
+      "name": "자동 박수기",
+      "kind": "machine",
+      "rarity": 1,
+      "base": 13,
+      "line": "이 가격에 벌써 박수가 터지네요.",
+      "look": "Two white mechanical gloves on a red spring base"
+    },
+    {
+      "id": "r20",
+      "name": "쓸모 측정기",
+      "kind": "machine",
+      "rarity": 1,
+      "base": 16,
+      "line": "자기 자신을 재더니 전원이 꺼졌습니다.",
+      "look": "Gray handheld meter with drooping needle and red button"
+    },
+    {
+      "id": "r21",
+      "name": "내일의 영수증",
+      "kind": "machine",
+      "rarity": 2,
+      "base": 21,
+      "line": "내일 뭐 사실지 제가 먼저 봤습니다.",
+      "look": "Mint receipt printer spilling curled paper with purple numbers"
+    },
+    {
+      "id": "r22",
+      "name": "침묵 번역기",
+      "kind": "machine",
+      "rarity": 2,
+      "base": 23,
+      "line": "지금 전부 비싸다고 하시네요.",
+      "look": "Orange radio box with silver antenna and blue waveform screen"
+    },
+    {
+      "id": "r23",
+      "name": "행운 충전기",
+      "kind": "machine",
+      "rarity": 3,
+      "base": 34,
+      "line": "충전은 무료입니다. 옆 사람 운을 씁니다.",
+      "look": "Green battery with golden clover and twin lightning prongs"
+    },
+    {
+      "id": "r24",
+      "name": "시간 되감기 레버",
+      "kind": "machine",
+      "rarity": 4,
+      "base": 47,
+      "line": "자, 오늘 첫 번째 물건입니다. 또요.",
+      "look": "Large brass lever with cyan clock and backward arrows"
+    }
+  ],
+  "events": [
+    {
+      "id": "e01",
+      "name": "반짝이는 발자국",
+      "text": "먼지 위의 발자국이 안전한 길을 알려 준다.",
+      "min_floor": 1,
+      "safe_risk": -10,
+      "deep_risk": -5,
+      "loot": 0,
+      "wear": 0
+    },
+    {
+      "id": "e02",
+      "name": "수상한 공구함",
+      "text": "공구함에서 딱 맞는 예비 부품을 발견했다.",
+      "min_floor": 1,
+      "safe_risk": 0,
+      "deep_risk": 3,
+      "loot": 0,
+      "wear": -5
+    },
+    {
+      "id": "e03",
+      "name": "동전 소나기",
+      "text": "천장에서 동전이 쏟아진다. 바닥이 꽤 미끄럽다.",
+      "min_floor": 1,
+      "safe_risk": 3,
+      "deep_risk": 10,
+      "loot": 1,
+      "wear": 1
+    },
+    {
+      "id": "e04",
+      "name": "잠든 돌문지기",
+      "text": "돌문지기가 코를 곤다. 품에 보물 상자가 보인다.",
+      "min_floor": 1,
+      "safe_risk": -3,
+      "deep_risk": 13,
+      "loot": 1,
+      "wear": 0
+    },
+    {
+      "id": "e05",
+      "name": "거꾸로 된 안내판",
+      "text": "안전하다는 화살표 끝에 커다란 구덩이가 있다.",
+      "min_floor": 2,
+      "safe_risk": 8,
+      "deep_risk": 5,
+      "loot": 0,
+      "wear": 2
+    },
+    {
+      "id": "e06",
+      "name": "버려진 정비소",
+      "text": "정비 장치가 작동한다. 안쪽 선반은 금방이라도 무너질 듯하다.",
+      "min_floor": 2,
+      "safe_risk": -5,
+      "deep_risk": 15,
+      "loot": 1,
+      "wear": -4
+    },
+    {
+      "id": "e07",
+      "name": "끈적한 황금 늪",
+      "text": "금빛 진흙 속에 유물이 보인다. 벌써 신발 한 짝이 사라졌다.",
+      "min_floor": 2,
+      "safe_risk": 5,
+      "deep_risk": 16,
+      "loot": 1,
+      "wear": 3
+    },
+    {
+      "id": "e08",
+      "name": "비밀 지름길",
+      "text": "벽이 돌아가며 안쪽 수색 구역으로 통하는 계단이 나타났다.",
+      "min_floor": 3,
+      "safe_risk": -4,
+      "deep_risk": -15,
+      "loot": 0,
+      "wear": 1
+    },
+    {
+      "id": "e09",
+      "name": "자석의 방",
+      "text": "금속 유물이 벽에 잔뜩 붙었다. 승강기 문도 끌려간다.",
+      "min_floor": 3,
+      "safe_risk": 4,
+      "deep_risk": 12,
+      "loot": 1,
+      "wear": 8
+    },
+    {
+      "id": "e10",
+      "name": "보물 복사기",
+      "text": "유물이 두 개씩 튀어나온다. 기계가 점점 빨라진다.",
+      "min_floor": 3,
+      "safe_risk": 7,
+      "deep_risk": 21,
+      "loot": 2,
+      "wear": 6
+    },
+    {
+      "id": "e11",
+      "name": "멈춘 함정 시계",
+      "text": "모든 함정이 멈췄다. 초침이 가끔 움찔한다.",
+      "min_floor": 4,
+      "safe_risk": -8,
+      "deep_risk": -10,
+      "loot": 0,
+      "wear": -2
+    },
+    {
+      "id": "e12",
+      "name": "천장 대탈주",
+      "text": "천장이 내려온다. 보물 더미까지는 딱 열 걸음이다.",
+      "min_floor": 4,
+      "safe_risk": 12,
+      "deep_risk": 23,
+      "loot": 2,
+      "wear": 7
+    },
+    {
+      "id": "e13",
+      "name": "유령의 이삿날",
+      "text": "유령들이 짐을 나른다. 빈 상자인 줄 알았는데 눈이 마주쳤다.",
+      "min_floor": 5,
+      "safe_risk": 9,
+      "deep_risk": 17,
+      "loot": 1,
+      "wear": 4
+    },
+    {
+      "id": "e14",
+      "name": "침수된 금고",
+      "text": "금고 문이 열리며 유물과 지하수가 한꺼번에 밀려온다.",
+      "min_floor": 5,
+      "safe_risk": 10,
+      "deep_risk": 22,
+      "loot": 2,
+      "wear": 10
+    },
+    {
+      "id": "e15",
+      "name": "균열 속 보물산",
+      "text": "갈라진 바닥 아래로 보물이 가득하다. 케이블이 팽팽해진다.",
+      "min_floor": 6,
+      "safe_risk": 13,
+      "deep_risk": 24,
+      "loot": 2,
+      "wear": 11
+    },
+    {
+      "id": "e16",
+      "name": "유적의 재채기",
+      "text": "유적 전체가 들썩인다. 봉인된 보물창고들이 활짝 열렸다.",
+      "min_floor": 7,
+      "safe_risk": 15,
+      "deep_risk": 25,
+      "loot": 2,
+      "wear": 12
+    }
+  ],
+  "bot_names": [
+    "한판더김치",
+    "촉좋은감자",
+    "옥탑방부자",
+    "일단누름",
+    "겁없는푸딩",
+    "퇴근요정"
+  ],
+  "bot_lines": {
+    "bid_win": [
+      "다들 봤지? 이게 안목이야.",
+      "잠깐, 왜 나만 이렇게 많이 썼어?",
+      "오늘부터 우리 집 가보다.",
+      "이거 걸작이면 단체 사진 찍자.",
+      "손이 미끄러졌는데 아무튼 내 거!",
+      "자랑할게. 일단 등급은 가리고."
+    ],
+    "bid_lose": [
+      "딱 한 푼만 더 쓸걸!",
+      "사실 너 주려고 참았다.",
+      "제발 등급 공개할 때 내 표정 봐줘.",
+      "내 지갑이 방금 안도의 한숨 쉼.",
+      "아까부터 누가 내 마음 읽냐?",
+      "그거 세 개 모으려고 했단 말이야!"
+    ],
+    "trapped": [
+      "얘들아 나 벽이랑 합체했어.",
+      "여기 갇힌 사람 한 명이요!",
+      "내 목소리 들리면 두 번 뛰어 봐.",
+      "보물은 찾았는데 출구를 잃었어.",
+      "나 두고 가면 매일 꿈에 나온다.",
+      "잠깐만, 내 발목 누가 잡고 있어?"
+    ],
+    "rescued": [
+      "와 진짜 왔어! 나 감동했어.",
+      "오늘부터 넌 내 생명의 은인이다.",
+      "우리 팀워크 좀 봐. 소름 돋아.",
+      "살았다! 다음엔 내가 구할게.",
+      "방금 구출 장면 녹화한 사람?",
+      "다 같이 돌아가면 내가 간식 쏜다!"
+    ],
+    "descend": [
+      "딱 한 층만 더. 이번엔 진짜야.",
+      "아래에서 대박 냄새 나는데?",
+      "우리 이 조합이면 더 갈 수 있어.",
+      "누가 망 좀 봐줘. 내가 뒤질게.",
+      "여기서 돌아가면 평생 궁금할걸?",
+      "다들 손잡아. 내려간다!"
+    ],
+    "ascend": [
+      "우리 지금도 충분히 부자야.",
+      "저 소리 원래 나는 거 맞아? 올라가자.",
+      "전원 생환이 제일 멋있지.",
+      "내 무릎이 만장일치로 귀환이래.",
+      "이거 들고 나가서 자랑해야지!",
+      "엘리베이터가 방금 작별 인사 했어."
+    ]
+  }
+}
