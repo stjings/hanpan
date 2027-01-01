@@ -31,14 +31,20 @@ export function draw(id: string, color = 0): string {
 }
 
 /** 옷은 몸 색을, 신발은 발 색을 바꾸고 모자는 머리 위에 덧그린다. 장비마다 사람을 새로 그리지 않아도 된다 */
-const SUITS: Record<string, [string, string]> = { s_leather: ['#A86B3C', '#6B3F20'], s_fur: ['#E8F0F5', '#8FB4CC'], s_flame: ['#F08A24', '#B8B4AC'], s_rubber: ['#58B368', '#2A6B45'], s_plate: ['#C9CED6', '#7D8590'] };
-const SHOES: Record<string, string> = { b_boots: '#8A5A2B', b_spike: '#7FD0F0', b_lava: '#F0601E', b_feather: '#FFF8E7' };
+const SUITS: Record<string, [string, string]> = { s_leather: ['#A86B3C', '#6B3F20'], s_fur: ['#E8F0F5', '#8FB4CC'], s_flame: ['#F08A24', '#B8B4AC'], s_rubber: ['#58B368', '#2A6B45'], s_plate: ['#C9CED6', '#7D8590'],
+    s_cloak: ['#6E9A4A', '#3C5E34'], s_stone: ['#8F8B86', '#5A5654'], s_thorn: ['#3F6B3A', '#6B3F20'], s_shell: ['#2F8F6B', '#C98A16'], s_shroud: ['#5B3690', '#2E1A52'] };
+const SHOES: Record<string, string> = { b_boots: '#8A5A2B', b_spike: '#7FD0F0', b_lava: '#F0601E', b_feather: '#FFF8E7', b_runner: '#D9432F', b_clog: '#C98A16', b_magnet: '#4A86D8', b_wing: '#A06CD5', b_door: '#4FC3C0' };
 /** 머리 위 4줄부터 시작하는 덧그림 */
 const HATS: Record<string, string[]> = {
     h_helmet: ['................', '................', '......kkkk......', '....kkywykkk....', '...kyykwkyyYk...', '..kyyykkkyyyYk..', '..kyyyyyyyyyYk..', '.kYYYYYYYYYYYYk.', '..kkkkkkkkkkkk..'],
     h_fur: ['................', '................', '.....kkkkkk.....', '...kknnnnnNkk...', '..knnnnnnnnNNk..', '..kwwwwwwwwlllk.', '.kwwwwwwwwwwllk.', '.knNkkkkkkkknNk.', '.knNk......knNk.', '.knNk......knNk.', '..kk........kk..'],
     h_mush: ['.....kkkkkk.....', '...kkrrwrrrkk...', '..krwrrrrrrwRk..', '.krrrrrwwrrrRRk.', '.krwwrrwwrrrwRk.', 'krrwwrrrrrrrrRRk', 'kRRRRRRRRRRRRRRk', '.kkkkkkkkkkkkkk.'],
     h_horn: ['.k............k.', 'kwk..........kwk', 'kwlk..kkkk..kwlk', 'kwllkkllggkkwllk', '.kwlklllgggklgk.', '..kkllllggggkk..', '..klllllgggggk..', '..kgYYYYYYYYgk..', '..kkkkkkkkkkkk..'],
+    h_candle: ['.......oo.......', '......oyyo......', '......kwyk......', '......kwlk......', '....kkwwlwkk....', '...kYwnwlnwNk...', '..kYnnnnwnnNNk..', '.kYYnnnnnnnNNNk.', '..kkkkkkkkkkkk..'],
+    h_goggles: ['................', '................', '................', '................', '................', '................', '................', '...yyyYkkyyyY...', '..nkcwtkkcwtkN..', '..nkwctyYwctkN..', '..nkctTkkctTkN..', '...YYYk..YYYk...'],
+    h_lucky: ['....kkkkkkk.....', '....keekeek.....', '...kkeeEeEkkk...', '...kYkEEEkNNk...', '...kYeeEeEkNk...', '...kYeekeekNk...', '...kyykkEyyYk...', '.kYYnnnnnnnNNNk.', '..kkkkkkkkkkkk..'],
+    h_sun: ['.....y.yy.y.....', '......kyyk......', '...y.kywwok.y...', '..k..kywyok..k..', '..kk.kkookk.kk..', '..kykkyyYkkyYk..', '..kwyyyryyyYYk..', '..kyryyvvyyrYk..', '..kkkkkkkkkkkk..'],
+    h_eye: ['......kkkk......', '....kkvvVVkk....', '...kvvVVVVVVk...', '..kvvkkkkkkVVk..', '..kvkwwyywwkVk..', '.kvkwwykkywwkVk.', '.kvvkwwyywwkVVk.', '.kvvvkkkkkkVVVk.', '.kvVkkkkkkkkVVk.', '.kvVk......kVVk.', '.kvVk......kVVk.', '.kvVVk....kVVVk.', '..kyYYkkkkYYYk..'],
     h_crown: ['................', '..k...kk...k....', '.kyk.kyyk.kyk...', '.kyykyyyykyyk...', '.kyyyyryyyyYk...', '.keyyyyyyyeYk...', '.keeYYYYeeeYk...', '..kekkkkekkk....', '...k....k.......'].map((r) => `.${r.slice(0, 15)}`),
 };
 export const HERO_H = 20;

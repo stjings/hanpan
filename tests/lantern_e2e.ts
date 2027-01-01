@@ -1,14 +1,16 @@
 /** 진짜 서버에서 마지막 등불을 정상 속도로 끝까지 플레이한다. 실행: node tests/lantern_e2e.ts http://localhost:8802 */
 import assert from 'node:assert/strict';
 import { bot_keys, bot_taps } from './lantern_bot.ts';
-import { UNKNOWN, unpack_tiles } from '../src/shared/lantern.ts';
+import { UNKNOWN, grid } from '../src/shared/lantern.ts';
 const BASE = process.argv[2] ?? 'http://localhost:8802';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, ok: () => unknown, ms = 10000) { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error(`시간 초과: ${what}`); await sleep(10); } }
 const open_room = async () => ((await (await fetch(`${BASE}/api/lantern`, { method: 'POST' })).json()) as any).code as string;
 
+const same = (a: grid, b: grid) => a.rooms.size === b.rooms.size && [...a.rooms].every(([k, r]) => b.rooms.get(k)?.join() === r.join());
+
 class guest {
-    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; rank: any = null; heard = new Set<string>(); gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
+    room: any = null; view: any = null; known = new grid(UNKNOWN); ticks: number[] = []; bytes = 0; refused = ''; rank: any = null; heard = new Set<string>(); gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
     name: string; code: string; token: string;
     constructor(name: string, code: string, token: string = crypto.randomUUID()) { this.name = name; this.code = code; this.token = token; }
     async join() {
@@ -18,8 +20,8 @@ class guest {
             if (m.t === 'gear') { this.gear = m.gear; this.gears++; }
             else if (m.t === 'rank') this.rank = m.rank;
             else if (m.t === 'error') return;
-            else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = unpack_tiles(m.known); }
-            else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known[i] = t; for (const x of m.view.events) this.heard.add(x.e); this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
+            else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = grid.unpack(m.known, UNKNOWN); }
+            else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known.set(i, t); for (const x of m.view.events) this.heard.add(x.e); this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
             else this.refused = m.t;
         };
         await new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = no; });
@@ -30,7 +32,7 @@ class guest {
     get me() { return this.view.miners.find((m: any) => m.id === this.room.you); }
     move() {
         if (this.view.phase === 'dead' || !this.gear) return;
-        const a = bot_keys(this.view, this.known, this.room.you, true, this.plan), text = JSON.stringify(a);
+        const a = bot_keys(this.view, this.known, this.gear, this.room.you, true, 'roam', this.plan), text = JSON.stringify(a);
         if (text !== this.last) { this.last = text; this.send({ t: 'act', a }); }
         if (this.ticks.length % 4 === 0) for (const a of bot_taps(this.view, this.known, this.gear, this.cooldowns, this.room.you)) this.send({ t: 'act', a });
     }
@@ -46,7 +48,7 @@ async function full_play(n: number) {
     // 1분 남짓이면 쉼터와 강화, 다음 층까지 모두 거친다
     await until('1분 진행', () => all.every((g) => g.view.phase === 'dead') || Date.now() - all[0].ticks[0] > 55000, 70000);
     await sleep(150);
-    assert.ok(all.every((g) => g.view.cleared === all[0].view.cleared && g.known.join() === all[0].known.join()), '모두 같은 결과와 지도를 본다');
+    assert.ok(all.every((g) => g.view.cleared === all[0].view.cleared && same(g.known, all[0].known)), '모두 같은 결과와 지도를 본다');
     const gaps = all[0].ticks.slice(1).map((t, i) => t - all[0].ticks[i]).sort((a, b) => a - b), sec = (all[0].ticks.at(-1)! - all[0].ticks[0]) / 1000;
     const top = all[0].view.cleared;
     if (top) {
@@ -70,7 +72,7 @@ async function edges() {
     a.send({ t: 'start' }); await until('꾸러미를 입고 시작', () => b.gear?.bag.some((g: any) => g.id === 't_hook')); await until('시작', () => b.ticks.length > 2);
     for (const junk of ['{', 'null', '[]', '{"t":"act"}', '{"t":"act","a":{"type":"keys","dx":"x"}}', 'x'.repeat(5000)]) a.send(junk);
     assert.ok(!JSON.stringify([b.room, b.view]).includes(a.token), '남의 토큰이 새지 않는다');
-    assert.ok(b.known.filter((t) => t === UNKNOWN).length > 900 && !b.view.hearth, '안 가 본 곳은 비어 있다');
+    assert.ok(b.known.rooms.size < 9 && !JSON.stringify(b.view).includes('fate'), '안 가 본 곳은 오지 않는다');
     a.send({ t: 'act', a: { type: 'torch' } }); a.send({ t: 'act', a: { type: 'skill', n: 0 } });
     await until('누른 순간의 효과가 모두에게 간다', () => [a, b].every((g) => g.heard.has('torch') && g.heard.has('skill')));
     const members = b.room.members.length; b.send({ t: 'join', token: crypto.randomUUID(), name: '유령' }); await sleep(300); assert.equal(a.room.members.length, members, '한 연결로 두 사람이 되지 못한다');

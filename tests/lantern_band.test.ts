@@ -4,7 +4,7 @@ import { THEMES } from '../src/shared/lantern.ts';
 import { compile, SONGS } from '../src/client/lantern-band.ts';
 
 test('음악: 모든 테마와 쉼터, 보스에 서로 다른 곡이 있고 몇 바퀴째든 악보가 펴진다', () => {
-    const ids = [...Object.keys(THEMES), 'camp', 'boss'], tunes = new Set<string>();
+    const ids = [...Object.keys(THEMES), 'camp', 'boss', 'warden'], tunes = new Set<string>();
     for (const id of ids) {
         assert.ok(SONGS[id], `${id} 곡이 없다`);
         tunes.add(JSON.stringify(SONGS[id].phrases));

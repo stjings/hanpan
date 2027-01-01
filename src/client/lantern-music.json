@@ -5,7 +5,8 @@
 "chords: 한 마디에 여럿이면 똑같이 나누고, 다르게 나누려면 Fm*4 G*2 처럼 길이를 적는다",
 "parts.pat: 한 마디를 글자 수로 나눠 연주한다. 1 3 5 7 은 화음 구성음, 8 9 0 은 한 옥타브 위 1 3 5, c 는 화음 전체, - 는 이어 끌기, . 은 쉼. 타악은 X 세게, x 보통, o 여리게. | 로 여러 마디를 돌린다",
 "parts.at: 그 악기가 머무는 가장 낮은 음(MIDI). lead 는 악기+반음이동*세기를 빈칸으로 여럿 적을 수 있다",
-"heat: 전투 때만 더해지는 파트. again: 두 번째, 세 번째로 돌 때 덮어쓰는 것. level: 곡끼리 음량을 맞추는 값"
+"heat: 전투 때만 더해지는 파트. again: 두 번째, 세 번째로 돌 때 덮어쓰는 것. level: 곡끼리 음량을 맞추는 값",
+"phase: 보스 싸움의 1·2·3단계에서만 들리는 파트 이름을 단계 순서로 적는다. 빠르기는 엔진이 단계마다 올린다"
 ],
 "camp": {
   "title": "모닥불 곁", "key": "F major", "bpm": 84, "bar": 8, "swing": 0.3, "wet": 0.22, "level": 0.92, "reply": "ocarina*.6",
@@ -400,5 +401,62 @@
   "heat": ["h_kick", "h_tom", "h_low"],
   "again": [ { "swap": { "clarinet": "accordion*.8", "pizz": "vibes", "horn": "bassoon" }, "ornament": 0.3, "add": ["shake"] },
              { "swap": { "clarinet": "flute" }, "ornament": 0.4, "add": ["brush"] } ]
+},
+"warden": {
+  "title": "등불을 삼킨 자", "key": "Bb harmonic_minor", "bpm": 186, "bar": 12, "swing": 0, "wet": 0.2, "level": 0.79, "reply": "vibes*.7",
+  "phrases": {
+    "i": { "chords": "Bbm | Bbm | Cb | F", "tune": "r/12 | r/12 | r/12 | r/12", "reply": "r/12 | r/6 F4/2 Db4 Bb3/3 | r/12 | r/6 A3/2 C4 F4/3" },
+    "a1": { "chords": "Bbm | Gb | Ebm | F",
+      "tune": "F4/2 Bb4 Bb4/3 C5/2 Db5 C5/3 | Db5/2 Bb4 Gb4/3 Bb4/2 Ab4 Gb4/3 | Eb4/2 Gb4 Bb4/3 Ab4/2 Gb4 Eb4/3 | F4/5 r A4/2 C5 F4/2 r" },
+    "a2": { "chords": "Bbm | Gb | Ebm F7 | Bbm",
+      "tune": "F4/2 Bb4 Bb4/3 C5/2 Db5 C5/3 | Db5/2 Eb5 F5/3 Db5/2 Bb4 Gb4/3 | Eb5/2 Db5 Bb4/3 A4/2 C5 Eb5/3 | Bb4/5 r/7",
+      "reply": "r/12 | r/12 | r/12 | r/6 F4/2 Db4 Bb3/2 r" },
+    "a3": { "chords": "Bbm | Cb | F7 | Bbm",
+      "tune": "F4/2 Bb4 Bb4/3 C5/2 Db5 C5/3 | Eb5/2 Cb5 Gb4/3 Ab4/2 Bb4 Cb5/3 | C5/2 A4 F4/3 Eb5/2 C5 A4/3 | Bb4/3 F4/2 Bb4 Bb4/3 r/3" },
+    "b1": { "chords": "Gb | Ab | Db | Bbm",
+      "tune": "Bb4/6 Db5/3 Gb4/3 | C5/6 Eb5/3 Ab4/3 | F5/6 Eb5/2 Db5 Ab4/3 | Db5/5 r/7", "reply": "r/12 | r/12 | r/12 | r/6 Bb4/2 F4 Db4/2 r" },
+    "b2": { "chords": "Gb | Ab | Ebm | F",
+      "tune": "Bb4/6 Db5/3 F5/3 | Eb5/6 C5/3 Ab4/3 | Gb4/3 Bb4/3 Eb5/3 Db5/3 | C5/6 A4/3 r/3" },
+    "c1": { "chords": "Bbm | Bbm/Ab | Gb | F",
+      "tune": "Bb3/3 Db4/2 F4 E4/2 F4 Db4/3 | Ab4/3 F4/2 Db4 C4/2 Db4 F4/3 | Gb4/3 F4/2 Gb4 Bb4/3 Gb4/3 | F4/5 r/7", "reply": "r/12 | r/12 | r/12 | r/6 A4/2 C5 F4/2 r" },
+    "c2": { "chords": "Ebm | Bbm/Db | Cb | F7",
+      "tune": "Eb4/3 Gb4/2 Bb4 A4/2 Bb4 Gb4/3 | F4/3 Bb4/2 Db5 C5/2 Db5 Bb4/3 | Cb5/3 Bb4/2 Cb5 Eb5/3 Gb4/3 | F4/3 A4/3 C5/3 Eb5/3" },
+    "d1": { "chords": "Ebm | Ab | Db | Gb",
+      "tune": "Gb4/2 Bb4 Eb5/3 Db5/2 Bb4 Gb4/3 | Ab4/2 C5 Eb5/3 C5/2 Bb4 Ab4/3 | Ab4/2 Db5 F5/3 Eb5/2 Db5 Ab4/3 | Db5/6 Bb4/3 r/3" },
+    "d2": { "chords": "Ebm | Cb | F7sus4 F7 | Bbm",
+      "tune": "Gb4/2 Bb4 Eb5/3 Gb5/2 F5 Eb5/3 | Cb5/2 Eb5 Gb5/3 Eb5/2 Db5 Cb5/3 | Bb4/3 C5/3 A4/3 Eb5/3 | Db5/2 C5 Bb4/6 r/3" },
+    "o": { "chords": "Bbm | Gb | Cb | F7", "tune": "r/12 | r/6 Bb4/2 Gb4 Db4/3 | r/12 | r/6 A4/2 F4 Eb4/3", "reply": "r/6 F4/2 Db4 Bb3/3 | r/12 | r/6 Gb4/2 Eb4 Cb4/3 | r/12" }
+  },
+  "parts": {
+    "bass": { "inst": "bass", "at": 34, "v": 0.72, "pat": "1.11.11.15.5 | 1.11.11.51.1" },
+    "gallop": { "inst": "pizz", "at": 46, "v": 0.26, "pan": -0.35, "pat": "1.51.31.51.3" },
+    "roll": { "inst": "pizz", "at": 46, "v": 0.3, "pan": 0.35, "pat": "1.58.53.58.5" },
+    "organ": { "inst": "accordion", "at": 50, "v": 0.14, "pan": 0.25, "pat": "c-....c-...." },
+    "dark": { "inst": "pad", "at": 50, "v": 0.18, "pat": "c-----------" },
+    "march": { "inst": "tom", "v": 0.46, "pan": -0.1, "pat": "x..x.xx..x.o | x..x.xx..xxx" },
+    "kick": { "inst": "kick", "v": 0.5, "pat": "x.....x....." },
+    "brush": { "inst": "brush", "v": 0.24, "pan": 0.15, "pat": "...x.....x.." },
+    "h_kick": { "inst": "kick", "v": 0.38, "pat": ".....x.....x" },
+    "h_tom": { "inst": "tom", "v": 0.28, "pan": 0.3, "pat": "..x.....x... | ..x.....x.xo" },
+    "h_low": { "inst": "bassoon", "at": 41, "v": 0.2, "pat": "1-....1-...." },
+    "p_low": { "inst": "bassoon", "at": 46, "v": 0.2, "pan": 0.3, "pat": "1-53-51-53-5" },
+    "p_tom": { "inst": "tom", "v": 0.28, "pan": -0.35, "pat": "o.xo.xo.xo.x" },
+    "p_kick": { "inst": "kick", "v": 0.42, "pat": "...x.....x.." },
+    "p_stab": { "inst": "pizz", "at": 58, "v": 0.3, "pan": -0.25, "pat": "1....38....3" },
+    "p_choir": { "inst": "horn", "at": 46, "v": 0.2, "pan": 0.2, "pat": "5-----8----- | 8-----5-----" }
+  },
+  "form": [
+    { "name": "intro", "play": ["i"], "lead": "horn", "with": ["bass", "march", "dark"] },
+    { "name": "A", "play": ["a1", "a2"], "lead": "horn marimba*.45", "with": ["bass", "march", "gallop"] },
+    { "name": "B", "play": ["b1", "b2"], "lead": "clarinet horn-12*.5", "with": ["bass", "dark", "roll", "kick", "brush"] },
+    { "name": "A'", "play": ["a1", "a3"], "lead": "horn accordion*.45", "with": ["bass", "gallop", "organ", "march", "brush"] },
+    { "name": "C", "play": ["c1", "c2"], "lead": "bassoon marimba*.5", "with": ["bass", "roll", "kick"] },
+    { "name": "D", "play": ["d1", "d2"], "lead": "horn*1.05 clarinet*.5", "with": ["bass", "organ", "roll", "march", "kick"] },
+    { "name": "outro", "play": ["o"], "lead": "bassoon", "with": ["bass", "march", "gallop"] }
+  ],
+  "heat": ["h_kick", "h_tom", "h_low"],
+  "phase": [[], ["p_low", "p_tom"], ["p_low", "p_kick", "p_stab", "p_choir"]],
+  "again": [ { "swap": { "clarinet": "flute*.7", "marimba": "pizz" }, "ornament": 0.25, "add": ["brush"] },
+             { "swap": { "clarinet": "accordion*.7", "bassoon": "clarinet*.9" }, "ornament": 0.35, "add": ["brush"] } ]
 }
 }

@@ -7,9 +7,11 @@ export interface remix { swap?: Record<string, string>; ornament?: number; add?:
 export interface song {
     title: string; key: string; bpm: number; bar: number; swing: number; wet: number; level: number; reply: string; strong?: number[];
     phrases: Record<string, phrase>; parts: Record<string, part>; form: section[]; heat: string[]; again: remix[];
+    /** 1·2·3단계에서 더해지는 파트. 싸움 단계가 없는 곡은 적지 않는다 */
+    phase?: string[][];
 }
-/** t 시작(초), d 길이(초), ch 는 좌우 자리와 잔향을 나눠 갖는 줄 이름 */
-export interface note { t: number; d: number; inst: string; midi: number; v: number; ch: string; pan: number; hot: boolean; main: boolean }
+/** t 시작(초), d 길이(초), ch 는 좌우 자리와 잔향을 나눠 갖는 줄 이름. only 는 들리는 단계들(없으면 늘), peril 은 위급할 때만 들리는 심장박동 */
+export interface note { t: number; d: number; inst: string; midi: number; v: number; ch: string; pan: number; hot: boolean; main: boolean; only?: number[]; peril?: boolean }
 export interface chord { at: number; len: number; tones: number[]; bass: number; name: string }
 export interface tone { at: number; len: number; midi: number }
 export interface score { notes: note[]; length: number }
@@ -134,17 +136,17 @@ export function compile(id: string, pass = 0): score {
         });
     };
     for (const sec of s.form) {
-        const names = [...new Set([...sec.with, ...(pass && turn ? mix.add ?? [] : []), ...s.heat])];
+        const names = [...new Set([...sec.with, ...(pass && turn ? mix.add ?? [] : []), ...s.heat, ...(s.phase ?? []).flat()])];
         let row = 0;
         for (const which of sec.play) {
             const ph = s.phrases[which], chords = read_chords(ph.chords, s.bar);
             sing(read_tune(ph.tune), sec.lead, 'lead', 0.82, -0.06, mix.ornament ?? 0);
             if (ph.reply) sing(read_tune(ph.reply), s.reply, 'reply', 0.56, 0.3, 0);
             for (const name of names) {
-                const p = s.parts[name], hot = s.heat.includes(name);
+                const p = s.parts[name], hot = s.heat.includes(name), only = [1, 2, 3].filter(n => s.phase?.[n - 1]?.includes(name));
                 chords.forEach((list, b) => {
                     for (const hit of expand(p, row + b, s.bar, list)) for (const midi of hit.midi) {
-                        put((bar0 + b) * s.bar + hit.at, hit.len, { inst: p.inst, midi, v: p.v * hit.v, ch: name, pan: p.pan ?? 0, hot, main: false }, 0.007);
+                        put((bar0 + b) * s.bar + hit.at, hit.len, { inst: p.inst, midi, v: p.v * hit.v, ch: name, pan: p.pan ?? 0, hot, main: false, ...(only.length && { only }) }, 0.007);
                     }
                 });
             }
@@ -153,6 +155,17 @@ export function compile(id: string, pass = 0): score {
     }
     notes.sort((a, b) => a.t - b.t);
     return { notes, length: bar0 * s.bar * unit };
+}
+
+/** 곡 길이만큼의 심장박동. 쿵(큰 박)-쿵(작은 박) 사이는 곡이 빠르든 느리든 0.2~0.3초쯤이어야 북이 아니라 심장으로 들린다 */
+export function heartbeat(id: string, length: number): note[] {
+    const s = SONGS[id], unit = 30 / s.bpm, long = s.bar * unit, gap = (unit < 0.18 ? 2 : unit > 0.3 ? 0.5 : 1) * (1 + s.swing) * unit;
+    // 느린 곡에서 반 마디마다 치면 느긋하게 들려 위급함이 사라진다. 그때는 네 번으로 나눈다
+    const beats = s.strong ?? (long > 2.4 ? [0, 1, 2, 3].map(n => n * s.bar / 4) : [0, s.bar / 2]), base = { d: 0.3, inst: 'heart', midi: 0, ch: 'heart', pan: 0, hot: false, main: false, peril: true };
+    return Array.from({ length: Math.round(length / long) }, (_, b) => beats.flatMap(u => {
+        const t = b * long + u * unit;
+        return [{ ...base, t, v: HEART }, { ...base, t: t + gap, v: HEART * 0.6 }];
+    })).flat();
 }
 
 // ---- 악기 ----
@@ -191,6 +204,8 @@ export const VOICES: Record<string, voice> = {
 /** 타악: 내려가는 몸통 소리 [시작Hz, 끝Hz, 사그라듦, 크기] 와 거른 잡음 [낮은 쪽Hz, 높은 쪽Hz, 사그라듦, 크기] 의 합 */
 const DRUMS: Record<string, { long: number; body?: number[][]; air?: number[]; gain: number; again?: number[] }> = {
     kick: { long: 0.35, body: [[105, 48, 0.09, 1]], air: [0, 500, 0.008, 0.3], gain: 0.68 },
+    // 작은 노트북 스피커는 60Hz 아래를 거의 못 낸다. 그래서 낮은 몸통 위에 120Hz 쯤을 조금 섞는다
+    heart: { long: 0.4, body: [[88, 54, 0.1, 1], [165, 118, 0.05, 0.3]], air: [0, 260, 0.02, 0.2], gain: 0.7 },
     tom: { long: 0.45, body: [[150, 92, 0.11, 1], [245, 170, 0.05, 0.3]], air: [0, 700, 0.015, 0.25], gain: 0.75 },
     wood: { long: 0.14, body: [[820, 800, 0.022, 1], [1310, 1290, 0.012, 0.4]], gain: 0.5 },
     cast: { long: 0.1, body: [[1250, 1210, 0.011, 1], [1900, 1850, 0.007, 0.4]], air: [700, 2500, 0.006, 0.3], gain: 0.5 },
@@ -284,9 +299,27 @@ const LOOK_S = 0.3;
 /** 숨은 탭에서는 타이머가 1초에 한 번쯤만 돈다. 그보다 길게 예약해 두어야 끊기지 않는다 */
 const LOOK_HIDDEN_S = 2.2;
 const LATE_S = 0.15;
+/** 싸움 단계마다 곡이 빨라지는 배수. 음높이는 그대로 두고 박자만 당긴다 */
+const PHASE_RATE = [1, 1.06, 1.13];
+/** 사람 손처럼 흔든 음은 마디 선보다 몇 ms 먼저 나온다. 그 음까지 새 단계에 넣으려고 마디 선 바로 앞에서 바꾼다 */
+const PHASE_EARLY_S = 0.02;
+const HEART = 0.42;
+/** 이 값의 세 배, 곧 0.5초쯤이면 거의 다 바뀐다 */
+const PERIL_EASE_S = 0.17;
+/** 위급할 때와 평소의 높은 소리. [선반 dB, 자르는 Hz] */
+const AIR_CALM = [-1, 9000], AIR_PERIL = [-5, 4200];
 
 interface strip { gain: GainNode; pan: StereoPannerNode; send: GainNode }
-interface player { id: string; pass: number; start: number; at: number; sheet: score; bus: GainNode; wet: GainNode; strips: Map<string, strip>; until: number }
+/** start 는 악보 0초가 놓이는 시각, seen 은 이미 예약을 마친 시각, turn 은 악보의 어느 자리에서 어느 단계로 바꿀지 */
+interface player {
+    id: string; pass: number; start: number; at: number; sheet: score; bus: GainNode; wet: GainNode; strips: Map<string, strip>; until: number;
+    phase: number; rate: number; seen: number; turn: { at: number; phase: number } | null;
+}
+const time_of = (p: player, at: number) => p.start + at / p.rate;
+function sheet_of(id: string, pass: number): score {
+    const { notes, length } = compile(id, pass);
+    return { notes: [...notes, ...heartbeat(id, length)].sort((a, b) => a.t - b.t), length };
+}
 
 function room(ctx: BaseAudioContext) {
     const long = 2.1, size = Math.floor(long * ctx.sampleRate), buf = ctx.createBuffer(2, size, ctx.sampleRate);
@@ -306,8 +339,8 @@ function room(ctx: BaseAudioContext) {
 export function make_band(ctx: BaseAudioContext, out: AudioNode) {
     const offline = 'startRendering' in ctx;
     const mixer = ctx.createGain(), shelf = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), press = ctx.createDynamicsCompressor(), loud = ctx.createGain(), echo = ctx.createConvolver();
-    shelf.type = 'highshelf'; shelf.frequency.value = 2600; shelf.gain.value = -1;
-    low.type = 'lowpass'; low.frequency.value = 9000; low.Q.value = 0.5;
+    shelf.type = 'highshelf'; shelf.frequency.value = 2600; shelf.gain.value = AIR_CALM[0];
+    low.type = 'lowpass'; low.frequency.value = AIR_CALM[1]; low.Q.value = 0.5;
     press.threshold.value = -18; press.knee.value = 12; press.ratio.value = 2.5; press.attack.value = 0.008; press.release.value = 0.22;
     mixer.gain.value = 0.6; loud.gain.value = LOUD;
     echo.buffer = room(ctx);
@@ -325,15 +358,15 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         return buf;
     };
 
-    let players: player[] = [], heat = 0, ends: number[] = [];
+    let players: player[] = [], heat = 0, peril = 0, ends: number[] = [];
 
     function strip_of(p: player, n: note) {
         let s = p.strips.get(n.ch);
         if (!s) {
             s = { gain: ctx.createGain(), pan: ctx.createStereoPanner(), send: ctx.createGain() };
-            s.gain.gain.value = n.hot ? heat : 1; s.pan.pan.value = n.pan;
+            s.gain.gain.value = n.hot ? heat : n.peril ? peril : 1; s.pan.pan.value = n.pan;
             // 저음과 큰북은 잔향에 덜 보낸다. 울리면 웅웅거려서 금세 피곤해진다
-            s.send.gain.value = ['bass', 'kick', 'tom'].includes(n.inst) ? 0.2 : n.inst === 'pad' ? 0.6 : 1;
+            s.send.gain.value = ['bass', 'kick', 'tom', 'heart'].includes(n.inst) ? 0.2 : n.inst === 'pad' ? 0.6 : 1;
             s.gain.connect(s.pan); s.pan.connect(p.bus); s.pan.connect(s.send).connect(p.wet);
             p.strips.set(n.ch, s);
         }
@@ -341,9 +374,10 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
     }
     function sound_note(p: player, n: note, t: number) {
         const buf = fetch_tone(n), v = VOICES[n.inst], root = Math.round(n.midi / 3) * 3, rate = v ? 2 ** ((n.midi - root) / 12) : 1;
-        const ring = v ? v.ring : buf.duration, hold = v ? Math.min(n.d, buf.duration / rate) : 0, end = t + Math.min(v ? hold + ring : ring, buf.duration / rate);
+        const ring = v ? v.ring : buf.duration, hold = v ? Math.min(n.d / p.rate, buf.duration / rate) : 0, end = t + Math.min(v ? hold + ring : ring, buf.duration / rate);
         ends = ends.filter(x => x > t);
-        if (ends.length >= MAX_VOICES && !n.main) return;
+        // 심장박동은 한 번만 빠져도 멎은 것처럼 들려서 주선율과 함께 늘 낸다
+        if (ends.length >= MAX_VOICES && !n.main && !n.peril) return;
         ends.push(end);
         const src = ctx.createBufferSource(), vol = ctx.createGain();
         src.buffer = buf; src.playbackRate.value = rate;
@@ -358,16 +392,27 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         for (const p of players) {
             for (;;) {
                 const n = p.sheet.notes[p.at];
-                if (!n) {
-                    if (p.start + p.sheet.length >= to) break;
-                    p.start += p.sheet.length; p.pass++; p.at = 0; p.sheet = compile(p.id, p.pass);
+                if (p.turn && (n ? n.t : p.sheet.length) >= p.turn.at) {
+                    const t = time_of(p, p.turn.at);
+                    if (t >= to) break;
+                    // 바뀌는 자리의 시각을 붙들고 빠르기만 바꾼다. 그래야 앞뒤 음이 겹치거나 비지 않는다
+                    p.phase = p.turn.phase; p.rate = PHASE_RATE[p.phase - 1]; p.start = t - p.turn.at / p.rate; p.turn = null;
                     continue;
                 }
-                const t = p.start + n.t;
+                if (!n) {
+                    const t = time_of(p, p.sheet.length);
+                    if (t >= to) break;
+                    if (p.turn) p.turn.at -= p.sheet.length;
+                    p.start = t; p.pass++; p.at = 0; p.sheet = sheet_of(p.id, p.pass);
+                    continue;
+                }
+                const t = time_of(p, n.t);
                 if (t >= to || t >= p.until) break;
                 p.at++;
+                if ((n.only && !n.only.includes(p.phase)) || (n.peril && !peril)) continue;
                 if (t >= from - LATE_S && !(n.hot && heat < 0.02)) sound_note(p, n, Math.max(t, from));
             }
+            p.seen = Math.max(p.seen, to);
         }
     }
     function pump() {
@@ -381,7 +426,7 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
             for (const name of bank.keys()) if (!keep.has(name)) bank.delete(name);
         }
         for (const p of players) {
-            const n = p.sheet.notes[p.at], lag = n ? now + 0.05 - (p.start + n.t) : 0;
+            const n = p.sheet.notes[p.at], lag = n ? now + 0.05 - time_of(p, n.t) : 0;
             // 오래 멈췄다 깨면 밀린 만큼 곡 전체를 뒤로 민다. 밀린 음을 쏟지도, 건너뛰지도 않고 멈춘 데서 잇는다
             if (lag > LATE_S) p.start += lag;
         }
@@ -390,7 +435,7 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         // 곧 쓸 표본을 한 번에 하나씩만 미리 만든다. 필요한 순간에 몰아서 만들면 화면이 멈칫한다
         for (const p of players) for (let i = p.at; i < p.sheet.notes.length; i++) {
             const n = p.sheet.notes[i];
-            if ((!n.hot || heat > 0) && !bank.has(names(n))) { fetch_tone(n); return; }
+            if ((!n.hot || heat > 0) && (!n.peril || peril) && !bank.has(names(n))) { fetch_tone(n); return; }
         }
     }
     function leave(p: player, t: number) {
@@ -398,7 +443,8 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         p.bus.gain.setTargetAtTime(0, t, FADE_S / 3); p.wet.gain.setTargetAtTime(0, t, FADE_S / 3);
         p.until = t + FADE_S * 1.3;
     }
-    function play(id: string, at = ctx.currentTime + 0.1, pass = 0) {
+    /** 단계는 곡에 딸린 것이라 새 곡은 늘 넘겨받은 단계에서 시작한다. 앞 곡의 빠르기가 묻어오지 않는다 */
+    function play(id: string, at = ctx.currentTime + 0.1, pass = 0, phase: 1 | 2 | 3 = 1) {
         if (!SONGS[id]) return stop();
         const now = players.find(p => p.until === Infinity);
         if (now?.id === id) return;
@@ -409,7 +455,7 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
             if (now) g.gain.linearRampToValueAtTime(v, at + FADE_S * 0.6);
         }
         bus.connect(mixer); wet.connect(echo);
-        players.push({ id, pass, start: at, at: 0, sheet: compile(id, pass), bus, wet, strips: new Map(), until: Infinity });
+        players.push({ id, pass, start: at, at: 0, sheet: sheet_of(id, pass), bus, wet, strips: new Map(), until: Infinity, phase, rate: PHASE_RATE[phase - 1], seen: at, turn: null });
         if (!offline) pump();
     }
     function stop() { for (const p of players) if (p.until === Infinity) leave(p, ctx.currentTime); }
@@ -418,6 +464,21 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         if (next === heat) return;
         heat = next;
         for (const p of players) for (const [name, s] of p.strips) if (SONGS[p.id].heat.includes(name)) s.gain.gain.setTargetAtTime(heat, ctx.currentTime, 0.5);
+    }
+    /** 지금 나오는 곡만 바꾼다. 이미 예약한 음은 건드리지 않고, 그 뒤에 오는 첫 마디 선에서 바뀐다 */
+    function set_phase(n: 1 | 2 | 3) {
+        const p = players.find(x => x.until === Infinity);
+        if (!p || n === (p.turn?.phase ?? p.phase)) return;
+        if (n === p.phase) { p.turn = null; return; }
+        const s = SONGS[p.id], long = s.bar * 30 / s.bpm, done = (Math.max(p.seen, ctx.currentTime) - p.start) * p.rate;
+        p.turn = { phase: n, at: Math.ceil((done + PHASE_EARLY_S) / long) * long - PHASE_EARLY_S };
+    }
+    function set_peril(on: 0 | 1) {
+        if (on === peril) return;
+        peril = on;
+        const t = ctx.currentTime, [dark, cut] = on ? AIR_PERIL : AIR_CALM;
+        shelf.gain.setTargetAtTime(dark, t, PERIL_EASE_S); low.frequency.setTargetAtTime(cut, t, PERIL_EASE_S);
+        for (const p of players) p.strips.get('heart')?.gain.gain.setTargetAtTime(peril, t, PERIL_EASE_S);
     }
     const timer = offline ? 0 : setInterval(pump, 60);
     const wake = () => pump();
@@ -428,5 +489,5 @@ export function make_band(ctx: BaseAudioContext, out: AudioNode) {
         stop();
         setTimeout(() => loud.disconnect(), FADE_S * 2000);
     }
-    return { play, stop, set_heat, schedule_range, close, voices: () => ends.filter(x => x > ctx.currentTime).length, state: () => players.map(p => ({ id: p.id, pass: p.pass, at: p.at, start: p.start })) };
+    return { play, stop, set_heat, set_phase, set_peril, schedule_range, close, voices: () => ends.filter(x => x > ctx.currentTime).length, state: () => players.map(p => ({ id: p.id, pass: p.pass, at: p.at, start: p.start, phase: p.phase })) };
 }

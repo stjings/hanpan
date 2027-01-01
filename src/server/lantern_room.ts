@@ -4,14 +4,14 @@ import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
 import { KITS } from '../shared/lantern-items.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
-import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_names_of, hall_size_of, input_lantern, leave_miner, pack_tiles, unpack_tiles, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
+import { LANTERN_SEATS, NONE, TICK_HZ, UNKNOWN, add_miner, bank_of, create_lantern, end_lantern, grid, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
 
 interface person { id: string; token: string; who: string; name: string; color: number; page: page; kit: number }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number;
     /** 명예의 전당에서 이 판을 가리키는 번호와 지금 순위 */
     run?: string; rank?: hall_rank | null }
 /** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
-const STATE_VERSION = 6;
+const STATE_VERSION = 7;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
@@ -41,7 +41,7 @@ export class lantern_room extends DurableObject<env_vars> {
             this.data = (await ctx.storage.get<room_data>('room')) ?? null;
             if (this.data && (await ctx.storage.get<number>('version')) !== STATE_VERSION) { this.data.state = null; this.data.people = []; this.data.host = ''; }
             const s = this.data?.state as any;
-            if (s) { s.tiles = unpack_tiles(s.tiles); s.known = unpack_tiles(s.known); }
+            if (s) { s.tiles = grid.unpack(s.tiles, NONE); s.known = grid.unpack(s.known, UNKNOWN); }
         });
         ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     }
@@ -81,6 +81,7 @@ export class lantern_room extends DurableObject<env_vars> {
             const text = input_lantern(d.state, me.id, m.a, this.game_ctx());
             if (text) this.send(ws, { t: 'error', text });
         } else if (m.t === 'kit' && !this.going() && KITS[m.n] && Number.isInteger(m.n)) { me.kit = m.n; this.send_room(); await this.save(); }
+        else if (m.t === 'end' && d.host === me.id && this.going()) { end_lantern(d.state!); this.settle(); this.stop(); this.send_room(); await this.save(); }
         else if (m.t === 'start' && d.host === me.id && !this.going()) await this.start(Number(m.floor));
     }
 
@@ -148,7 +149,7 @@ export class lantern_room extends DurableObject<env_vars> {
             this.settle();
             this.ctx.waitUntil(this.save());
         } else if (Date.now() - this.saved_at > SAVE_MS) this.ctx.waitUntil(this.save());
-        const tiles = s.changed.map((i) => [i, s.known[i]]);
+        const tiles = s.changed.map((i) => [i, s.known.get(i)]);
         this.each((ws, you) => { this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles, cooldowns: view_cooldowns(s, you) }); this.send_gear(ws, you); });
         this.sent_all();
         if (s.phase === 'dead') this.stop();
@@ -268,7 +269,7 @@ export class lantern_room extends DurableObject<env_vars> {
         const d = this.data!, s = d.state;
         const on = this.online(except);
         const members = d.people.map(({ id, name, color, page, kit }) => ({ id, name, color, kit, online: on.has(id), best: page.best, found: page.found.length }));
-        this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? pack_tiles(s.known) : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
+        this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.pack() : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
         this.sent_all();
     }
 
@@ -279,8 +280,8 @@ export class lantern_room extends DurableObject<env_vars> {
         d.expire_at = this.saved_at + (this.going() ? RUN_MS : IDLE_MS);
         // path 는 금방 다시 만들 수 있고 Infinity 가 많아 저장할 값어치가 없다
         await this.ctx.storage.put('version', STATE_VERSION);
-        // 지도는 내려갈수록 길어진다. 한 번에 저장할 수 있는 크기가 정해져 있어 칸마다 글자 하나로 줄인다
-        await this.ctx.storage.put('room', { ...d, state: d.state && { ...d.state, tiles: pack_tiles(d.state.tiles), known: pack_tiles(d.state.known), path: new Map(), path_at: 0, seen: new Set(), events: [], changed: [] } });
+        // 한 번에 저장할 수 있는 크기가 정해져 있어 지도는 칸마다 글자 하나로 줄인다
+        await this.ctx.storage.put('room', { ...d, state: d.state && { ...d.state, tiles: d.state.tiles.pack(), known: d.state.known.pack(), path: new Map(), path_at: 0, seen: new Set(), lit: new Set(), events: [], changed: [] } });
         const busy = this.going() && this.online().size > 0;
         await this.ctx.storage.setAlarm(busy ? this.saved_at + SAVE_MS * 3 : d.expire_at);
     }

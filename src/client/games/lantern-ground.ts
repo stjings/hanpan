@@ -1,5 +1,5 @@
 /** 바닥과 벽, 장식, 불빛 무늬. 칸은 한 번만 구워 두고 바뀐 칸만 다시 굽는다. 매번 그리면 장식이 늘수록 느려진다 */
-import { BAND_H, BEDROCK, CRYSTAL, FLOOR, FOSSIL, GLOOM, HALF, LAMP, MAP_W, NEST, ODD, ORE, ROOT, SEAL, UNKNOWN, WOOD, type theme } from '../../shared/lantern.ts';
+import { BEDROCK, CRYSTAL, FLOOR, FOSSIL, GLOOM, LAMP, MAP_W, NEST, ODD, ORE, ROOT, ROOM, SEAL, UNKNOWN, WOOD, grid, room_of, type theme } from '../../shared/lantern.ts';
 import sprites from '../sprites.json';
 import { paint } from '../sprite.tsx';
 import decor from '../lantern-decor.json';
@@ -15,7 +15,9 @@ const RULES = decor.rules as unknown as Record<theme, { floor: [string, 'corner'
 /** 벽 윗면에 얹는 무늬. 앞면을 그리면 위아래 색이 갈라져 보여 앞면은 생략한다 */
 const INLAY: Record<number, string> = { [ODD]: 'odd', [FOSSIL]: 'fossil', [ROOT]: 'root', [NEST]: 'nest', [LAMP]: 'lamp' };
 const CHUNK = 16;
-const CHUNK_MAX = 48;
+const CHUNK_MAX = 60;
+/** 너무 멀리 지나온 지도는 잊는다 */
+const KNOWN_MAX = 3000;
 /** 테마가 바뀌는 선을 곧게 두면 자로 그은 듯 보여 이만큼 흔든다 */
 const WOBBLE = 5;
 const LAMP_GLOW = '#5FE0FF';
@@ -48,21 +50,28 @@ const inlays = new Map<string, HTMLCanvasElement>();
 function inlay(id: string) { let c = inlays.get(id); if (!c) inlays.set(id, c = paint(id)); return c; }
 
 export class ground {
-    known: number[] = [];
-    bands = new Map<number, [theme, theme]>();
+    known = new grid(UNKNOWN);
+    /** 방 번호마다의 테마. 벽 너머로 비치는 방도 들어 있다 */
+    themes = new Map<number, theme>();
     chunks = new Map<string, HTMLCanvasElement>();
     lives = new Map<number, live>();
+    /** 움직이는 것들의 발. 풀이 비켜 눕는다 */
+    feet: { x: number; y: number }[] = [];
 
-    reset(known: number[]) { this.known = known; this.bands.clear(); this.clear(); }
+    reset(known: grid) { this.known = known; this.themes.clear(); this.clear(); }
     clear() { this.chunks.clear(); this.lives.clear(); }
-    learn(regions: [number, theme, theme][]) {
-        let fresh = false;
-        for (const [n, left, right] of regions) if (!this.bands.has(n)) { this.bands.set(n, [left, right]); fresh = true; }
-        // 아래층의 테마를 알게 되면 경계의 색이 달라진다
-        if (fresh) this.clear();
+    learn(rooms: [number, theme][]) {
+        for (const [key, name] of rooms) {
+            if (this.themes.get(key) === name) continue;
+            this.themes.set(key, name);
+            // 옆방의 테마를 알게 되면 맞닿은 벽의 색이 달라진다
+            const x = key % 1024, y = Math.floor(key / 1024);
+            for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) this.chunks.delete(`${x + dx},${y + dy}`);
+        }
+        if (this.known.rooms.size > KNOWN_MAX) for (const k of [...this.known.rooms.keys()].slice(0, this.known.rooms.size - KNOWN_MAX + 50)) this.known.rooms.delete(k);
     }
     set(i: number, t: number) {
-        this.known[i] = t;
+        this.known.set(i, t);
         const x = i % MAP_W, y = Math.floor(i / MAP_W);
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
             const tx = x + dx, ty = y + dy, c = this.chunks.get(`${Math.floor(tx / CHUNK)},${Math.floor(ty / CHUNK)}`);
@@ -71,8 +80,14 @@ export class ground {
     }
 
     theme_at(x: number, y: number): theme {
-        const band = (n: number) => this.bands.get(n), ty = y + (soft(x / 4, 0, 61) - 0.5) * WOBBLE, n = Math.max(0, Math.floor(ty / BAND_H));
-        return (band(n) ?? band(Math.floor(y / BAND_H)) ?? band(n - 1) ?? [...this.bands.values()].at(-1) ?? ['cave', 'cave'])[x + (soft(0, y / 4, 62) - 0.5) * WOBBLE < HALF ? 0 : 1];
+        const at = (tx: number, ty: number) => this.themes.get(Math.floor(ty / ROOM) * 1024 + Math.floor(tx / ROOM));
+        return at(x + (soft(0, y / 4, 62) - 0.5) * WOBBLE, y + (soft(x / 4, 0, 61) - 0.5) * WOBBLE) ?? at(x, y) ?? 'cave';
+    }
+    /** 이 벽 너머가 다른 테마면 그 테마와 가장자리까지의 칸 수. 파기 전에 무엇이 나올지 벽이 먼저 말해 준다 */
+    beyond(tx: number, ty: number): { name: theme; dx: number; dy: number; deep: number } | null {
+        const key = Math.floor(ty / ROOM) * 1024 + Math.floor(tx / ROOM), mine = this.themes.get(key), x = ((tx % ROOM) + ROOM) % ROOM, y = ((ty % ROOM) + ROOM) % ROOM;
+        for (const [far, k, dx, dy] of [[x, key - 1, -1, 0], [ROOM - 1 - x, key + 1, 1, 0], [y, key - 1024, 0, -1], [ROOM - 1 - y, key + 1024, 0, 1]]) { const name = this.themes.get(k); if (far < 3 && name && name !== mine) return { name, dx, dy, deep: far }; }
+        return null;
     }
 
     draw(g: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number, now: number): spark[] {
@@ -81,13 +96,16 @@ export class ground {
         // 흔들리고 반짝이는 것만 매번 그린다
         for (let y = Math.max(0, Math.floor(cy / T) - 1); y <= (cy + h) / T + 1; y++) for (let x = Math.max(0, Math.floor(cx / T) - 1); x <= Math.min(MAP_W - 1, (cx + w) / T + 1); x++) {
             const i = y * MAP_W + x, life = this.lives.get(i);
-            if (this.known[i] === LAMP) sparks.push({ x: x + 0.5, y: y + 0.5, r: 1.6, color: LAMP_GLOW });
+            if (this.known.get(i) === LAMP) sparks.push({ x: x + 0.5, y: y + 0.5, r: 1.6, color: LAMP_GLOW });
             if (!life) continue;
             const px = x * T - cx, py = y * T - cy, c = LOOKS[this.theme_at(x, y)];
             if (life.wet) { const step = Math.floor(now * 2 + noise(i, 44) * 6) % 6; if (step < 3) { g.fillStyle = '#8fe9f0'; g.fillRect(px + 3 + Math.floor(noise(i, 45) * 7) + step, py + 5 + Math.floor(noise(i, 46) * 6), 3, 1); } }
             for (const m of life.minis) {
                 const kind = MINIS[m.id];
-                if (kind.sway) g.drawImage(small(m, c), px + m.x + Math.round(Math.sin(now * 1.6 + i) * 0.6), py + m.y);
+                if (kind.sway) {
+                    const foot = this.feet.find((f) => Math.abs(f.x - x - 0.5) < 0.9 && Math.abs(f.y - y - 0.5) < 0.8), push = foot ? (foot.x > x + 0.5 ? -3 : 3) : 0;
+                    g.drawImage(small(m, c), px + m.x + push + Math.round(Math.sin(now * (foot ? 9 : 1.6) + i) * (foot ? 1 : 0.6)), py + m.y + (foot ? 1 : 0));
+                }
                 if (kind.glow) sparks.push({ x: x + (m.x + 4) / T, y: y + (m.y + 4) / T, r: kind.glow[0], color: c.glow[kind.glow[1]] });
             }
         }
@@ -108,11 +126,11 @@ export class ground {
     }
 
     /** 이동을 막지 않는 그림일 뿐이다 */
-    wet(tx: number, ty: number) { return this.known[ty * MAP_W + tx] === FLOOR && this.theme_at(tx, ty) === 'water' && soft(tx / 3, ty / 3, 41) > 0.56; }
+    wet(tx: number, ty: number) { return this.known.get(ty * MAP_W + tx) === FLOOR && this.theme_at(tx, ty) === 'water' && soft(tx / 3, ty / 3, 41) > 0.56; }
 
     tile(g: CanvasRenderingContext2D, tx: number, ty: number) {
-        const off = tx < 0 || ty < 0 || tx >= MAP_W, i = off ? 100000 + ty * 200 + tx : ty * MAP_W + tx, t = off ? UNKNOWN : this.known[i] ?? UNKNOWN, name = this.theme_at(tx, ty), c = LOOKS[name];
-        const x = (((tx % CHUNK) + CHUNK) % CHUNK) * T, y = (((ty % CHUNK) + CHUNK) % CHUNK) * T, at = (d: number) => this.known[i + d] ?? UNKNOWN, open = (d: number) => at(d) === FLOOR;
+        const off = tx < 0 || ty < 0 || tx >= MAP_W, i = off ? 1e9 + tx : ty * MAP_W + tx, t = off ? BEDROCK : this.known.get(i), name = this.theme_at(tx, ty), c = LOOKS[name];
+        const x = (((tx % CHUNK) + CHUNK) % CHUNK) * T, y = (((ty % CHUNK) + CHUNK) % CHUNK) * T, at = (d: number) => this.known.get(i + d), open = (d: number) => at(d) === FLOOR;
         const box = (color: string, bx: number, by: number, bw: number, bh: number) => { g.fillStyle = color; g.fillRect(x + bx, y + by, bw, bh); };
         if (!off) this.lives.delete(i);
         if (t === UNKNOWN) {
@@ -160,6 +178,13 @@ export class ground {
         if (open(-MAP_W)) box(rim, 0, 0, T, 1); if (open(-1)) box(rim, 0, 0, 1, T); if (open(1)) box(rim, 15, 0, 1, T);
         // 모서리를 2픽셀 깎아 네모 상자로 보이지 않게 한다
         for (const [dx, dy, ox, oy] of [[-1, -1, 0, 0], [1, -1, 1, 0], [-1, 1, 0, 1], [1, 1, 1, 1]]) if (open(dx) && open(dy * MAP_W) && open(dx + dy * MAP_W)) { box(c.floor[1], ox * 14, oy * 15, 2, 1); box(c.floor[1], ox * 15, oy * 14, 1, 2); }
+        const next = rock ? null : this.beyond(tx, ty);
+        if (next && !INLAY[t] && t !== WOOD && t !== CRYSTAL && t !== GLOOM) {
+            // 가장자리에 가까울수록 너머의 흙과 빛이 많이 배어 나온다
+            const o = LOOKS[next.name], thick = 3 - next.deep;
+            for (let k = 0; k < thick * 4; k++) { const w = 2 + Math.floor(noise(i, k + 140) * 4), a = Math.floor(noise(i, k + 150) * 13), b = Math.floor(noise(i, k + 160) * 13); box(k % 3 === 2 ? o.face[0] : o.floor[2], a, b, next.dy ? 2 : w, next.dy ? w : 2); }
+            for (let k = 0; k < thick; k++) { const a = 2 + Math.floor(noise(i, k + 170) * 11), b = 2 + Math.floor(noise(i, k + 180) * 11); box(o.glow[k % o.glow.length], a, b, 2, 2); if (k) box(o.glow[0], a + (next.dx ? 2 : 0), b + (next.dy ? 2 : 0), next.dx ? 3 : 1, next.dy ? 3 : 1); }
+        }
         if (INLAY[t]) g.drawImage(inlay(INLAY[t]), x, y);
         else for (const m of rock ? [] : this.minis(name, i, tx, ty)) { g.drawImage(small(m, c), x + m.x, y + m.y); }
         if (t === WOOD) for (const [bx, by, bw, bh] of [[2, 1, 3, 14], [11, 1, 3, 14], [1, 3, 14, 3]]) { box('#1B1410', bx - 1, by - 1, bw + 2, bh + 2); box('#C08A4E', bx, by, bw, bh); box('#8A5A2B', bx + (bw > 4 ? 0 : bw - 1), by + (bw > 4 ? bh - 1 : 0), bw > 4 ? bw : 1, bw > 4 ? 1 : bh); }
@@ -170,9 +195,9 @@ export class ground {
 
     /** 장식은 벽 옆과 덩어리로 모은다. 가운데는 비워야 싸움과 경고가 보인다 */
     minis(name: theme, i: number, tx: number, ty: number): mini[] {
-        const wall = (d: number) => { const t = this.known[i + d] ?? UNKNOWN; return t !== FLOOR && t !== UNKNOWN; }, out: mini[] = [], rules = RULES[name];
-        if (this.known[i] !== FLOOR) {
-            if ((this.known[i + MAP_W] ?? UNKNOWN) !== FLOOR) return out;
+        const wall = (d: number) => { const t = this.known.get(i + d); return t !== FLOOR && t !== UNKNOWN; }, out: mini[] = [], rules = RULES[name];
+        if (this.known.get(i) !== FLOOR) {
+            if (this.known.get(i + MAP_W) !== FLOOR) return out;
             rules.wall.forEach(([id, rate], k) => { if (!out.length && noise(i, 110 + k) < rate) out.push({ id, flip: noise(i, 120 + k) < 0.5, x: Math.floor(noise(i, 130 + k) * (17 - MINIS[id].art[0].length)), y: 8 }); });
             return out;
         }

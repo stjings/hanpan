@@ -67,6 +67,16 @@ const SFX: Record<string, beep[]> = {
     spike: [{ w: 'noise', f: 4200, to: 1400, t: 0.08, v: 0.18 }, { w: 'triangle', f: 900, to: 420, t: 0.1, v: 0.12 }],
     snare: [{ w: 'noise', f: 2400, to: 300, t: 0.12, v: 0.26 }, { w: 'triangle', f: 160, to: 80, t: 0.25, v: 0.24 }, { w: 'triangle', f: 660, to: 620, t: 0.1, v: 0.12, at: 0.18 }, { w: 'triangle', f: 660, to: 620, t: 0.1, v: 0.12, at: 0.34 }],
     vault: [{ w: 'noise', f: 300, to: 90, t: 0.9, v: 0.26 }, { w: 'triangle', f: 70, to: 52, t: 0.8, v: 0.26 }, ...[0, 7, 12, 19].map((n, i) => ({ w: 'triangle' as const, f: 392 * 2 ** (n / 12), t: 0.5, v: 0.11, at: 0.5 + i * 0.11 }))],
+    rumble: [{ w: 'noise', f: 160, to: 50, t: 1.1, v: 0.34 }, { w: 'triangle', f: 52, to: 34, t: 1, v: 0.3 }],
+    unique: [...[0, 7, 12, 16, 19, 24, 28].map((n, i) => ({ w: 'triangle' as const, f: 392 * 2 ** (n / 12), t: 0.9, v: 0.12, at: i * 0.09 })), { w: 'noise', f: 3000, to: 7000, t: 1, v: 0.05 }],
+    claim: [0, 4, 7, 12, 19].map((n, i) => ({ w: 'square' as const, f: 523 * 2 ** (n / 12), t: 0.3, v: 0.06, at: i * 0.06 })),
+    power: [{ w: 'noise', f: 300, to: 5000, t: 0.35, v: 0.2 }, { w: 'triangle', f: 196, to: 784, t: 0.4, v: 0.2 }, { w: 'triangle', f: 988, t: 0.5, v: 0.1, at: 0.3 }],
+    duo: [...[0, 4, 7, 11, 14].map((n, i) => ({ w: 'triangle' as const, f: 523 * 2 ** (n / 12), t: 0.8, v: 0.12, at: 0.1 + i * 0.05 })), { w: 'noise', f: 700, to: 60, t: 0.8, v: 0.3 }],
+    star: [{ w: 'triangle', f: 1800, to: 500, t: 0.25, v: 0.12 }, { w: 'noise', f: 2400, to: 200, t: 0.2, v: 0.16, at: 0.15 }],
+    fall: [{ w: 'triangle', f: 700, to: 90, t: 0.7, v: 0.18 }, { w: 'noise', f: 600, to: 70, t: 0.4, v: 0.34, at: 0.6 }],
+    phase: [{ w: 'sawtooth', f: 60, to: 180, t: 1.1, v: 0.2 }, { w: 'noise', f: 200, to: 2600, t: 1, v: 0.22 }, { w: 'triangle', f: 90, to: 40, t: 0.6, v: 0.34, at: 1 }],
+    nightfall: [{ w: 'noise', f: 1000, to: 40, t: 1, v: 0.36 }, { w: 'triangle', f: 80, to: 28, t: 1, v: 0.36 }],
+    w_wand: [{ w: 'triangle', f: 1320, to: 1980, t: 0.12, v: 0.08 }], w_disc: [{ w: 'noise', f: 2200, to: 4200, t: 0.12, v: 0.1 }, { w: 'triangle', f: 880, to: 1100, t: 0.1, v: 0.05 }], w_lance: [{ w: 'noise', f: 1200, to: 300, t: 0.18, v: 0.18 }, { w: 'triangle', f: 160, to: 80, t: 0.12, v: 0.14 }],
     floor: [{ w: 'triangle', f: 196, to: 98, t: 0.6, v: 0.18 }, { w: 'noise', f: 600, to: 120, t: 0.5, v: 0.1 }],
 };
 
@@ -111,9 +121,12 @@ export const toggle_music = () => { music_setting.on = !music_setting.on; write_
 
 /** 악단은 소리 장치가 있어야 만들 수 있는데, 소리 장치는 사용자가 화면을 눌러야 생긴다. 그래서 틀 곡만 적어 두고 준비되면 튼다 */
 export class jukebox {
-    want = ''; now = ''; heat = 0; calm_at = 0; band: ReturnType<typeof make_band> | null = null;
+    want = ''; now = ''; heat = 0; calm_at = 0; stage: 1 | 2 | 3 = 1; weak = false; band: ReturnType<typeof make_band> | null = null;
     timer = setInterval(() => this.turn(), TURN_MS);
-    play(name: string) { this.want = name; this.turn(); }
+    /** 단계는 그 곡의 것이라 곡이 바뀌면 처음으로 돌린다. 그래서 phase 는 play 다음에 불러야 한다 */
+    play(name: string) { if (name !== this.want) this.stage = 1; this.want = name; this.turn(); }
+    phase(n: 1 | 2 | 3) { this.stage = n; }
+    peril(on: boolean) { this.weak = on; }
     /** 몬스터가 잠깐 멀어질 때마다 북이 끊기면 어수선하다. 싸움이 끝나고도 조금 더 이어 간다 */
     fight(on: boolean) { if (on) this.calm_at = performance.now() + CALM_MS; }
     close() { clearInterval(this.timer); this.band?.close(); }
@@ -122,8 +135,10 @@ export class jukebox {
         if (ctx) this.band ??= make_band(ctx, ctx.destination);
         if (!this.band) return;
         this.band.set_heat(performance.now() < this.calm_at ? 1 : 0);
-        if (name === this.now) return;
+        this.band.set_peril(this.weak ? 1 : 0);
+        if (name === this.now) { this.band.set_phase(this.stage); return; }
         this.now = name;
-        if (name) this.band.play(name); else this.band.stop();
+        // 싸움 도중에 들어오거나 음악을 껐다 켜도 지금 단계의 빠르기로 바로 시작하게 한다
+        if (name) this.band.play(name, undefined, 0, this.stage); else this.band.stop();
     }
 }
