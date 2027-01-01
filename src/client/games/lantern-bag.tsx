@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
-import { BAG_MAX, type gear_view } from '../../shared/lantern.ts';
-import { AUTO_ATTACK, AUTO_DIG, CRAFT_COST, ITEMS, LEVEL_MAX, RARITY, SLOTS, SLOT_NAMES, STAT_NAMES, def_of, gear_stats, memory_stats, salvage_value, skill_power, upgrade_cost, type gear, type stat } from '../../shared/lantern-items.ts';
+import { BAG_MAX, COMBOS, type gear_view } from '../../shared/lantern.ts';
+import { AUTO_ATTACK, AUTO_DIG, CRAFT_COST, ITEMS, LEVEL_MAX, RARITY, SLOTS, SLOT_NAMES, STAT_NAMES, def_of, type element, gear_stats, memory_stats, salvage_value, skill_power, upgrade_cost, type gear, type stat } from '../../shared/lantern-items.ts';
 import { Sprite, draw_hero } from '../sprite.tsx';
 
 export const Icon = ({ id, size = 40 }: { id: string; size?: number }) => <Sprite id={id} size={size} />;
+export const ELEMENT_NAMES: Record<element, string> = { none: '없음', fire: '불', ice: '얼음', poison: '독' };
 const POWER_TEXT: Record<string, (n: number) => string> = {
     drill: (n) => `${Math.round(n)}칸`, flare: (n) => `${Math.round(n)}초`, turret: (n) => `${Math.round(n)}초`, heal: (n) => `HP ${Math.round(n)}`, shield: (n) => `피해 ${Math.round(n)} 흡수`, frost: (n) => `${n.toFixed(1)}초`, reveal: (n) => `반경 ${Math.round(n)}칸`,
 };
@@ -29,6 +30,8 @@ export function Bag({ gear, camp, color, act, close, codex }: { gear: gear_view;
         {chosen ? <Detail g={chosen} gear={gear} camp={camp} act={act} /> : <p class="hint">장비를 누르면 설명이 나와요. 두 번 누르면 바로 입어요.</p>}
         <div class="bag_craft"><b>제작</b><small>광석 {CRAFT_COST.ore} + 수정 {CRAFT_COST.crystal}로 원하는 칸의 희귀 이상 장비를 뽑아요{camp ? '' : ' (쉼터에서)'}</small>
             <div>{SLOTS.map((s) => <button key={s} disabled={!camp || gear.ore < CRAFT_COST.ore || gear.crystal < CRAFT_COST.crystal} onClick={() => act({ type: 'craft', slot: s })}>{SLOT_NAMES[s]}</button>)}</div></div>
+        <div class="bag_combo"><b>연계</b><small>동료와 이으면 더 세요. 혼자서도 세트를 바꿔 이을 수 있어요.</small>
+            <ul>{Object.values(COMBOS).map((c) => <li key={c.name}><b>{c.name}</b> {c.text}</li>)}</ul></div>
     </section>;
 }
 

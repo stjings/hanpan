@@ -1,5 +1,5 @@
 import type { game_ctx, player, rng } from './types.ts';
-import { DIG_HITS, FLOOR, MAP_H, MAP_W, ORE, UNKNOWN, WOOD, CRYSTAL, around, center, clear_line, gap, make_map, roomy_line, solid, tile_at, walk, type point } from './lantern-world.ts';
+import { DIG_HITS, FLOOR, MAP_H, MAP_W, ORE, UNKNOWN, WOOD, CRYSTAL, GLOOM, around, center, clear_line, gap, make_map, roomy_line, solid, tile_at, walk, type point } from './lantern-world.ts';
 import { AUTO_ATTACK, AUTO_DIG, CRAFT_COST, HEAVY, LEVEL_MAX, POTION_GEL, RANGED, SKILL_SLOTS, SLOTS, TORCH_WOOD, def_of, roll_item, salvage_value, skill_power, total_stats, upgrade_cost, type element, type gear, type gear_set, type slot, type stats } from './lantern-items.ts';
 export * from './lantern-world.ts';
 
@@ -34,6 +34,10 @@ const SWING_S = 0.35;
 const SWING_DAMAGE = 10;
 const SWING_RANGE = 1.7;
 const ORE_VEIN = 4;
+const GLOOM_VEIN = 14;
+const GLOOM_CRYSTAL_ODDS = 0.35;
+/** 어둠 속 반짝임이 보이는 거리. 등불보다 멀어야 유혹이 된다 */
+const GLINT_RANGE = 10;
 const SHARE_EQUAL = 0.7;
 /** 붙어 싸우면 더 세다. 어둠만으로는 봇이 각자 달리는 편이 나아서 뭉칠 이유를 하나 더 준다 */
 const TOGETHER_DAMAGE = 1.2;
@@ -46,11 +50,29 @@ const PATH_REFRESH_S = 0.4;
 const ELEMENT_BONUS = 1.5;
 const GOLEM_ARMOR = 0.5;
 const DROP_ODDS = 0.05;
+const MARK_S = 3.5;
+/** 서로 다른 사람이 이어 주면 더 세다. 혼자서도 세트를 바꿔 이을 수는 있다 */
+const COMBO_TEAM = 1.3;
+/** 사람 수별 보스 체력 배수. 혼자면 훨씬 약하다 */
+const BOSS_HP = [0.33, 1.15, 2, 2.6];
+const BOSS_SOLO_DAMAGE = 0.5;
+/** 혼자면 몬스터를 나눠 맡을 사람이 없다 */
+const SOLO_CROWD = 0.8;
+const SHIELD_AT = [0.66, 0.33];
+const SHIELD_RATE = 0.1;
+const SHIELD_CHASE = 1.5;
+const STUN_S = 5;
+const STUN_RATE = 1.5;
+const HOLD_S = 9;
+const HOLD_DRAIN = 4;
+export const FREE_S = 1.2;
 const BOSS_ODDS = 0.8;
 const BOSS_ODDS_ELSE = 0.03;
 /** 전멸해도 다음 탐험에 가져가는 광석 비율 */
 const BANK_RATE = 0.2;
 const FIRE_DRAIN = 0.8;
+/** 붙어 다니면 한 층이 오래 걸려서 열기를 더 오래 맞는다. 뭉친 쪽이 손해 보지 않게 깎아 준다 */
+const FIRE_TOGETHER = 0.4;
 const ICE_SLOW = 0.25;
 const POISON_HEAL_CUT = 0.6;
 const HEX_S = 4;
@@ -59,7 +81,7 @@ export type theme = 'cave' | 'ice' | 'fire' | 'poison';
 export const THEMES: Record<theme, { name: string; clue: string; rule: string; advice: string }> = {
     cave: { name: '메마른 동굴', clue: '흙냄새가 난다', rule: '특별한 위험이 없다', advice: '공격이나 채굴 장비' },
     ice: { name: '얼어붙은 갱도', clue: '찬 바람이 샌다', rule: '몸과 스킬이 느려진다', advice: '얼음 저항, 불 무기' },
-    fire: { name: '용암 광맥', clue: '벽이 뜨겁다', rule: 'HP가 조금씩 계속 줄어든다', advice: '불 저항, 얼음 무기' },
+    fire: { name: '용암 광맥', clue: '벽이 뜨겁다', rule: 'HP가 조금씩 계속 줄어든다. 붙어 있으면 덜하다', advice: '불 저항, 얼음 무기' },
     poison: { name: '독버섯 굴', clue: '매캐한 포자가 날린다', rule: '회복이 줄고 중독된다', advice: '독 저항' },
 };
 export type perk = 'rich' | 'nest' | 'vault';
@@ -70,8 +92,8 @@ export const PERKS: Record<perk, { clue: string; rule: string }> = {
 };
 export interface exit { theme: theme; perk: perk }
 
-export type mob_kind = 'slime' | 'bat' | 'frost' | 'imp' | 'shroom' | 'golem' | 'boss_slime' | 'boss_furnace';
-interface mob_def { name: string; hp: number; speed: number; damage: number; cooldown: number; element: element; ore: number; gel: number; shoots?: number }
+export type mob_kind = 'slime' | 'bat' | 'frost' | 'imp' | 'shroom' | 'golem' | 'pillar' | 'boss_slime' | 'boss_furnace';
+interface mob_def { name: string; hp: number; speed: number; damage: number; cooldown: number; element: element; ore: number; gel: number; shoots?: number; weak?: element; tip?: string }
 export const MOBS: Record<mob_kind, mob_def> = {
     slime: { name: '슬라임', hp: 40, speed: 2.1, damage: 11, cooldown: 1, element: 'none', ore: 6, gel: 1 },
     bat: { name: '박쥐', hp: 20, speed: 3.5, damage: 7, cooldown: 0.8, element: 'none', ore: 4, gel: 0 },
@@ -79,17 +101,29 @@ export const MOBS: Record<mob_kind, mob_def> = {
     imp: { name: '불꽃 도깨비', hp: 28, speed: 2.4, damage: 8, cooldown: 1.8, element: 'fire', ore: 7, gel: 0, shoots: 5.5 },
     shroom: { name: '독버섯', hp: 38, speed: 1.8, damage: 7, cooldown: 1.2, element: 'poison', ore: 6, gel: 1 },
     golem: { name: '돌 골렘', hp: 90, speed: 1.3, damage: 20, cooldown: 1.6, element: 'none', ore: 14, gel: 0 },
-    boss_slime: { name: '슬라임 대왕', hp: 620, speed: 1.5, damage: 18, cooldown: 1.2, element: 'poison', ore: 60, gel: 6 },
-    boss_furnace: { name: '용광로 거인', hp: 680, speed: 1.2, damage: 22, cooldown: 1.4, element: 'fire', ore: 60, gel: 2 },
+    pillar: { name: '수호 기둥', hp: 70, speed: 0, damage: 0, cooldown: 9, element: 'none', ore: 0, gel: 0 },
+    boss_slime: { name: '슬라임 대왕', hp: 620, speed: 1.5, damage: 18, cooldown: 1.2, element: 'poison', ore: 60, gel: 6, weak: 'fire', tip: '사방으로 독을 뿌린다. 독 저항을 챙기자' },
+    boss_furnace: { name: '용광로 거인', hp: 680, speed: 1.2, damage: 22, cooldown: 1.4, element: 'fire', ore: 60, gel: 2, weak: 'ice', tip: '쫓는 사람 쪽으로 불길을 길게 내뿜는다. 불 저항을 챙기자' },
 };
 const CROWD: Record<theme, mob_kind[]> = { cave: ['slime', 'slime', 'slime', 'bat', 'bat', 'golem'], ice: ['frost', 'frost', 'bat', 'golem'], fire: ['imp', 'imp', 'slime', 'golem'], poison: ['shroom', 'shroom', 'slime', 'bat'] };
 const MINIONS: Partial<Record<mob_kind, mob_kind>> = { boss_slime: 'slime', boss_furnace: 'imp' };
+export type boss_kind = 'boss_slime' | 'boss_furnace';
+/** 약점을 찌르는 무기. 보스 바로 앞 쉼터에서 없는 사람에게 하나씩 준다 */
+const WEAK_WEAPON: Partial<Record<element, string>> = { fire: 'w_ember', ice: 'w_frost' };
+export type combo = 'shatter' | 'steam' | 'crush';
+export const COMBOS: Record<combo, { name: string; text: string; rate: number }> = {
+    shatter: { name: '깨뜨리기', text: '얼린 적을 망치나 폭탄으로 때리면 큰 피해', rate: 2.5 },
+    steam: { name: '증기 폭발', text: '얼린 적을 불로 때리면 둘레까지 폭발', rate: 1.6 },
+    crush: { name: '몰아치기', text: '돌진에 맞아 휘청이는 적을 내리치면 큰 피해', rate: 2 },
+};
 export const is_boss = (k: mob_kind) => k.startsWith('boss_');
 
 export interface miner extends player {
     x: number; y: number; dx: number; dy: number; face_x: number; face_y: number;
     hp: number; status: 'ok' | 'down' | 'dead'; away: boolean;
     attack: boolean; use: boolean; swing: number; fly: number; dark: number; safe: boolean;
+    /** 보스에게 붙잡힌 남은 시간과, 동료가 풀어 준 시간 */
+    held: number; free: number;
     bleed: number; revive: number; chill: number; venom: number; shield: number; shield_left: number;
     ore: number; wood: number; gel: number; crystal: number; torches: number; potions: number;
     bag: gear[]; sets: gear_set[]; set: number; swap: number; cooldowns: Record<string, number>;
@@ -98,10 +132,10 @@ export interface miner extends player {
     rev: number;
     stats: { damage: number; dug: number; rescued: number; kills: number };
 }
-export interface mob { id: number; kind: mob_kind; x: number; y: number; hp: number; max: number; damage: number; awake: boolean; cooldown: number; frozen: number; hurt: Record<string, number>; act: number; next: number }
+export interface mob { id: number; kind: mob_kind; x: number; y: number; hp: number; max: number; damage: number; awake: boolean; cooldown: number; frozen: number; hurt: Record<string, number>; act: number; next: number; mark: { kind: 'ice' | 'dash'; by: string; left: number } | null; stun: number; shield: number; raised: number; chase: string | null }
 export interface lantern_event { e: string; x: number; y: number; n?: number; id?: string; k?: string; x2?: number; y2?: number }
 interface shot { x: number; y: number; vx: number; vy: number; left: number; damage: number; element: element; owner: string | null; hit: number[] }
-interface zone { x: number; y: number; r: number; left: number; total: number; damage: number; element: element }
+interface zone { x: number; y: number; r: number; left: number; total: number; damage: number; element: element; hold?: boolean }
 interface prop { kind: 'bomb' | 'flare' | 'turret'; x: number; y: number; left: number; power: number; tick: number; owner: string }
 
 export interface lantern_state {
@@ -112,6 +146,8 @@ export interface lantern_state {
     hearth: point & { progress: number; found: boolean; woke: boolean };
     chests: (point & { open: boolean; found: boolean })[]; shots: shot[]; zones: zone[]; props: prop[];
     exits: exit[]; next_boss: boolean; boss: boolean;
+    /** 몇 층에 어떤 보스가 있는지. 두 층 전 쉼터부터 알려 준다 */
+    omen: { kind: boss_kind; floor: number } | null; first: number;
     path: number[]; path_at: number; seq: number;
     seen: boolean[]; changed: number[]; events: lantern_event[];
     /** 새로 도감에 새긴 것. 방 서버가 꺼내서 영구 저장한다 */
@@ -159,7 +195,7 @@ export function add_miner(s: lantern_state, p: seat) {
     const m: miner = {
         id: p.id, name: p.name, color: p.color, bot: p.bot, x: 0, y: 0, dx: 0, dy: 0, face_x: 1, face_y: 0,
         hp: PLAYER_HP, status: 'ok', away: false, attack: false, use: false, swing: 0, fly: 0, dark: 0, safe: true,
-        bleed: 0, revive: 0, chill: 0, venom: 0, shield: 0, shield_left: 0,
+        held: 0, free: 0, bleed: 0, revive: 0, chill: 0, venom: 0, shield: 0, shield_left: 0,
         ore: p.bank ?? 0, wood: 0, gel: 0, crystal: 0, torches: START_TORCHES, potions: 1,
         bag: [], sets: Array.from({ length: SETS }, () => ({})), set: 0, swap: 0, cooldowns: {},
         found: [...(p.found ?? [])], stat: total_stats([], []), vote: null, rev: 0, stats: { damage: 0, dug: 0, rescued: 0, kills: 0 },
@@ -173,9 +209,9 @@ function place(s: lantern_state, m: miner, i: number) { m.x = s.camp.x + Math.co
 
 export function create_lantern(players: seat[], ctx: game_ctx, floor = 1): lantern_state {
     const s = {
-        phase: 'play', floor: 0, total: 0, miners: [], events: [], learned: [], seq: 1, exits: [],
+        phase: 'play', floor: 0, total: 0, miners: [], events: [], learned: [], seq: 1, exits: [], omen: null, first: floor,
     } as unknown as lantern_state;
-    build_floor(s, ctx.rng, floor, { theme: 'cave', perk: 'vault' }, players.length, floor % BOSS_EVERY === 0);
+    build_floor(s, ctx.rng, floor, { theme: 'cave', perk: 'vault' }, players.length, floor % BOSS_EVERY === 0 ? 'boss_slime' : null);
     for (const p of players) add_miner(s, p);
     s.events = [];
     look(s);
@@ -186,7 +222,8 @@ export function create_lantern(players: seat[], ctx: game_ctx, floor = 1): lante
 const hp_scale = (floor: number) => 1 + (floor - 1) * 0.1;
 const damage_scale = (floor: number) => 1 + (floor - 1) * 0.04;
 
-function build_floor(s: lantern_state, rng: rng, floor: number, way: exit, crowd: number, boss: boolean) {
+function build_floor(s: lantern_state, rng: rng, floor: number, way: exit, crowd: number, guard: boss_kind | null) {
+    const boss = !!guard;
     const map = make_map(rng, { floor, rich: way.perk === 'rich', boss, chests: way.perk === 'vault' ? 2 : 1 });
     Object.assign(s, {
         phase: 'play', floor, theme: way.theme, perk: way.perk, time: 0, tiles: map.tiles, cracks: {}, known: map.tiles.map(() => UNKNOWN), mobs: [], torches: [], camp: map.camp,
@@ -194,19 +231,19 @@ function build_floor(s: lantern_state, rng: rng, floor: number, way: exit, crowd
         shots: [], zones: [], props: [], exits: [], next_boss: false, boss, path: [], path_at: 0, seen: [], changed: [],
     });
     const spots = map.tiles.map((t, i) => ({ t, p: center(i) })).filter(({ t, p }) => t === FLOOR && gap(p, map.camp) > 9 && (!boss || gap(p, map.hearth) > 8)).map(({ p }) => p);
-    const count = Math.round((Math.min(24, 13 + floor * 0.6) + (crowd - 1) * 5) * (way.perk === 'nest' ? 1.4 : 1) * (boss ? 0.5 : 1));
+    const count = Math.round((Math.min(24, 13 + floor * 0.6) + (crowd - 1) * 5) * (crowd === 1 ? SOLO_CROWD : 1) * (way.perk === 'nest' ? 1.4 : 1) * (boss ? 0.5 : 1));
     for (let i = 0; i < count && spots.length; i++) {
         const kinds = CROWD[way.theme];
         // 첫 층에 단단한 골렘이 나오면 시작 곡괭이로는 답답하기만 하다
         const kind = kinds[Math.floor(rng() * (floor === 1 ? kinds.length - 1 : kinds.length))];
         add_mob(s, kind, spots.splice(Math.floor(rng() * spots.length), 1)[0], crowd);
     }
-    if (boss) add_mob(s, way.theme === 'fire' || (way.theme === 'ice' && rng() < 0.5) ? 'boss_furnace' : 'boss_slime', { x: map.hearth.x, y: map.hearth.y - 2 }, crowd);
+    if (guard) add_mob(s, guard, { x: map.hearth.x, y: map.hearth.y - 2 }, crowd);
 }
 
 function add_mob(s: lantern_state, kind: mob_kind, at: point, crowd: number, awake = false) {
-    const hp = Math.round(MOBS[kind].hp * hp_scale(s.floor) * (1 + (crowd - 1) * (is_boss(kind) ? 0.7 : 0.35)));
-    s.mobs.push({ id: s.seq++, kind, x: at.x, y: at.y, hp, max: hp, damage: Math.round(MOBS[kind].damage * damage_scale(s.floor)), awake, cooldown: 0, frozen: 0, hurt: {}, act: 2.5, next: 0 });
+    const boss = is_boss(kind), hp = Math.round(MOBS[kind].hp * hp_scale(s.floor) * (boss ? BOSS_HP[Math.min(crowd, 4) - 1] : 1 + (crowd - 1) * 0.35));
+    s.mobs.push({ id: s.seq++, kind, x: at.x, y: at.y, hp, max: hp, damage: Math.round(MOBS[kind].damage * damage_scale(s.floor) * (boss && crowd === 1 ? BOSS_SOLO_DAMAGE : 1)), awake, cooldown: 0, frozen: 0, hurt: {}, act: 2.5, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null });
 }
 
 // ---- 빛과 시야 ----
@@ -224,6 +261,10 @@ function look(s: lantern_state) {
     s.seen = s.tiles.map(() => s.phase === 'camp');
     const lights = [...fixed_lights(s), ...active(s).map((m) => ({ x: m.x, y: m.y, r: light_of(m, merged(s, m)) }))];
     for (const l of lights) for (const i of around(l, l.r)) if (!s.seen[i] && clear_line(s.tiles, l, center(i))) s.seen[i] = true;
+    if (s.phase === 'play') for (const l of fixed_lights(s)) for (const i of around(l, l.r)) {
+        // 횃불로 비추면 안전한 대신 평범한 광석이 된다. 어둠을 무릅쓰거나 둘이 붙어 등불로만 캐야 제값을 한다
+        if (s.tiles[i] === GLOOM && s.seen[i] && clear_line(s.tiles, l, center(i))) { s.tiles[i] = ORE; const at = center(i); s.events.push({ e: 'fade', x: at.x, y: at.y }); }
+    }
     s.seen.forEach((v, i) => { if (v) learn_tile(s, i); });
     for (const p of [s.hearth, ...s.chests]) if (sees(s, p)) p.found = true;
 }
@@ -239,21 +280,37 @@ function share(s: lantern_state, what: 'ore' | 'wood' | 'gel', amount: number, e
     s.events.push({ e: 'gain', x: at.x, y: at.y, n: amount, k: what });
 }
 
-const foil = (hit: element, body: element) => ((hit === 'fire' && body === 'ice') || (hit === 'ice' && body === 'fire') ? ELEMENT_BONUS : 1);
+const foil = (hit: element, o: mob) => { const body = MOBS[o.kind]; return hit !== 'none' && (body.weak === hit || (hit === 'fire' && body.element === 'ice') || (hit === 'ice' && body.element === 'fire')) ? ELEMENT_BONUS : 1; };
+type blow = 'heavy' | 'nova' | '';
 
-function hurt_mob(s: lantern_state, rng: rng, o: mob, amount: number, by: miner, element: element, heavy = false) {
+/** 앞사람이 남긴 표식에 맞는 공격이 들어오면 터진다 */
+function find_combo(o: mob, element: element, blow: blow): combo | null {
+    if (o.mark?.kind === 'ice') return blow === 'heavy' ? 'shatter' : element === 'fire' ? 'steam' : null;
+    return o.mark?.kind === 'dash' && blow ? 'crush' : null;
+}
+function mark_mob(o: mob, kind: 'ice' | 'dash', by: miner, left = MARK_S) { o.mark = { kind, by: by.id, left: Math.max(MARK_S, left) }; }
+
+function hurt_mob(s: lantern_state, rng: rng, o: mob, amount: number, by: miner, element: element, blow: blow = '') {
     if (o.hp <= 0) return;
-    const team = merged(s, by) ? TOGETHER_DAMAGE : 1;
-    const rate = (1 + by.stat.attack / 100) * foil(element, MOBS[o.kind].element) * team * (o.kind === 'golem' && !heavy ? GOLEM_ARMOR : 1);
+    const team = merged(s, by) ? TOGETHER_DAMAGE : 1, chain = find_combo(o, element, blow);
+    let rate = (1 + by.stat.attack / 100) * foil(element, o) * team * (o.kind === 'golem' && blow !== 'heavy' ? GOLEM_ARMOR : 1) * (o.shield ? SHIELD_RATE : 1) * (o.stun > 0 ? STUN_RATE : 1);
+    if (chain) {
+        const pair = o.mark!.by !== by.id;
+        rate *= COMBOS[chain].rate * (pair ? COMBO_TEAM : 1);
+        o.mark = null; o.frozen = 0;
+        s.events.push({ e: 'combo', x: o.x, y: o.y, k: chain, n: pair ? 1 : 0 });
+        if (chain === 'steam') for (const x of [...s.mobs]) if (x !== o && gap(x, o) <= 2.4) hurt_mob(s, rng, x, amount * 0.8, by, 'none');
+    }
     const dealt = Math.min(o.hp, Math.max(1, Math.round(amount * rate)));
     o.hp -= dealt; o.awake = true;
     o.hurt[by.id] = (o.hurt[by.id] ?? 0) + dealt;
     by.stats.damage += dealt;
-    s.events.push({ e: 'hit', x: o.x, y: o.y, n: dealt, k: foil(element, MOBS[o.kind].element) > 1 ? 'weak' : undefined });
+    s.events.push({ e: 'hit', x: o.x, y: o.y, n: dealt, k: o.shield ? 'shield' : foil(element, o) > 1 ? 'weak' : undefined });
     if (o.hp > 0) return;
     const d = MOBS[o.kind], boss = is_boss(o.kind);
-    by.stats.kills++;
     s.mobs = s.mobs.filter((x) => x !== o);
+    if (o.kind === 'pillar') { s.events.push({ e: 'pillar', x: o.x, y: o.y }); drop_shield(s); return; }
+    by.stats.kills++;
     s.events.push({ e: boss ? 'boss_down' : 'kill', x: o.x, y: o.y });
     share(s, 'ore', d.ore, o.hurt, o);
     share(s, 'gel', d.gel, o.hurt, o);
@@ -262,7 +319,15 @@ function hurt_mob(s: lantern_state, rng: rng, o: mob, amount: number, by: miner,
         if (boss) { m.crystal += 2; give_item(s, m, o.kind === 'boss_slime' && rng() < 0.35 ? { id: 'h_crown', rarity: 2, level: 0 } : roll_item(rng, s.floor, m.stat.luck, { least: 1 })); }
         else if (rng() < DROP_ODDS * (1 + m.stat.luck / 100)) give_item(s, m, roll_item(rng, s.floor, m.stat.luck));
     }
-    if (boss) { s.mobs = []; s.shots = s.shots.filter((x) => x.owner); s.zones = []; }
+    if (boss) { s.mobs = []; s.shots = s.shots.filter((x) => x.owner); s.zones = []; for (const m of s.miners) m.held = 0; }
+}
+
+/** 기둥이 모두 부서지면 보스가 쓰러져 한참 무방비가 된다 */
+function drop_shield(s: lantern_state) {
+    const boss = s.mobs.find((o) => is_boss(o.kind));
+    if (!boss?.shield || s.mobs.some((o) => o.kind === 'pillar')) return;
+    boss.shield = 0; boss.chase = null; boss.stun = STUN_S;
+    s.events.push({ e: 'stun', x: boss.x, y: boss.y, id: 'all' });
 }
 
 function hurt_miner(s: lantern_state, m: miner, amount: number, element: element) {
@@ -281,7 +346,7 @@ function hurt_miner(s: lantern_state, m: miner, amount: number, element: element
 
 function wake(s: lantern_state, at: point, range: number) { for (const o of s.mobs) if (!is_boss(o.kind) && gap(o, at) <= range) o.awake = true; }
 
-function break_tile(s: lantern_state, i: number, by: miner) {
+function break_tile(s: lantern_state, rng: rng, i: number, by: miner) {
     const t = s.tiles[i], at = center(i);
     if (!DIG_HITS[t]) return;
     s.tiles[i] = FLOOR;
@@ -290,12 +355,18 @@ function break_tile(s: lantern_state, i: number, by: miner) {
     s.path_at = 0;
     s.events.push({ e: 'break', x: at.x, y: at.y });
     if (t === ORE) share(s, 'ore', ORE_VEIN, { [by.id]: 1 }, at);
+    if (t === GLOOM) {
+        share(s, 'ore', GLOOM_VEIN, { [by.id]: 1 }, at);
+        s.events.push({ e: 'gloom', x: at.x, y: at.y });
+        if (rng() < GLOOM_CRYSTAL_ODDS) gain_crystal(s, at);
+    }
     if (t === WOOD) share(s, 'wood', 2, { [by.id]: 1 }, at);
     // 수정은 귀해서 쪼개지 않고 모두에게 하나씩 준다
-    if (t === CRYSTAL) { for (const m of s.miners) if (m.status !== 'dead') { m.crystal++; m.rev++; } s.events.push({ e: 'gain', x: at.x, y: at.y, n: 1, k: 'crystal' }); }
+    if (t === CRYSTAL) gain_crystal(s, at);
 }
+function gain_crystal(s: lantern_state, at: point) { for (const m of s.miners) if (m.status !== 'dead') { m.crystal++; m.rev++; } s.events.push({ e: 'gain', x: at.x, y: at.y, n: 1, k: 'crystal' }); }
 
-function dig(s: lantern_state, m: miner): boolean {
+function dig(s: lantern_state, rng: rng, m: miner): boolean {
     const sx = Math.abs(m.face_x) > 0.3 ? Math.sign(m.face_x) : 0, sy = Math.abs(m.face_y) > 0.3 ? Math.sign(m.face_y) : 0;
     // 대각선을 볼 때는 바로 옆 벽부터 캔다. 모서리만 뚫리면 몸이 지나가지 못한다
     const aim = [[sx, 0], [0, sy], [sx, sy]].filter(([x, y]) => x || y).map(([x, y]) => tile_at(m.x + x * 0.9, m.y + y * 0.9)).find((i) => DIG_HITS[s.tiles[i]]);
@@ -304,7 +375,7 @@ function dig(s: lantern_state, m: miner): boolean {
     s.cracks[aim] = (s.cracks[aim] ?? 0) + Math.max(0.3, 1 + m.stat.dig / 100);
     wake(s, at, NOISE_RANGE);
     s.events.push({ e: 'dig', x: at.x, y: at.y });
-    if (s.cracks[aim] >= DIG_HITS[s.tiles[aim]] - 0.001) break_tile(s, aim, m);
+    if (s.cracks[aim] >= DIG_HITS[s.tiles[aim]] - 0.001) break_tile(s, rng, aim, m);
     return true;
 }
 
@@ -317,31 +388,31 @@ function swing(s: lantern_state, rng: rng, m: miner) {
     const gun = weapon_of(m), range = RANGED[gun?.id ?? ''] ?? SWING_RANGE;
     m.swing = SWING_S / Math.max(0.4, 1 + m.stat.swing / 100);
     const foe = nearest_mob(s, m, range);
-    if (!foe) { dig(s, m); return; }
+    if (!foe) { dig(s, rng, m); return; }
     const d = gap(foe, m) || 1;
     m.face_x = (foe.x - m.x) / d; m.face_y = (foe.y - m.y) / d;
     if (range > SWING_RANGE) s.events.push({ e: 'shot', x: m.x, y: m.y, x2: foe.x, y2: foe.y });
     push_mob(s, foe, m, 0.45);
-    hurt_mob(s, rng, foe, SWING_DAMAGE, m, gun ? def_of(gun.id).element : 'none', HEAVY.includes(gun?.id ?? ''));
+    hurt_mob(s, rng, foe, SWING_DAMAGE, m, gun ? def_of(gun.id).element : 'none', HEAVY.includes(gun?.id ?? '') ? 'heavy' : '');
 }
 
 // ---- 스킬. 장비는 종류와 세기만 정하고, 실제로 무슨 일이 일어나는지는 여기서 정한다 ----
 
 function cast(s: lantern_state, rng: rng, m: miner, n: number) {
     const g = worn(m).find((x) => def_of(x.id).slot === SKILL_SLOTS[n]), d = g && def_of(g.id);
-    if (!g || !d?.skill || m.status !== 'ok' || m.away || s.phase !== 'play' || m.cooldowns[g.uid] > 0) return;
-    const power = skill_power(g), heavy = HEAVY.includes(g.id);
+    if (!g || !d?.skill || m.status !== 'ok' || m.away || m.held > 0 || s.phase !== 'play' || m.cooldowns[g.uid] > 0) return;
+    const power = skill_power(g), blow: blow = HEAVY.includes(g.id) ? 'heavy' : 'nova';
     const len = Math.hypot(m.face_x, m.face_y) || 1, fx = m.face_x / len, fy = m.face_y / len;
     const near = (r: number) => s.mobs.filter((o) => gap(o, m) <= r + (is_boss(o.kind) ? 0.7 : 0) && clear_line(s.tiles, m, o));
     const allies = (r: number) => active(s).filter((o) => gap(o, m) <= r);
     let radius = 0;
     switch (d.skill.kind) {
-        case 'nova': radius = 2.8; for (const o of near(radius)) { push_mob(s, o, m, 1); hurt_mob(s, rng, o, SWING_DAMAGE * power, m, d.element, heavy); } break;
-        case 'frost': radius = 3.8; for (const o of near(radius)) { o.frozen = Math.max(o.frozen, is_boss(o.kind) ? power / 3 : power); hurt_mob(s, rng, o, SWING_DAMAGE * 0.8, m, 'ice'); } break;
+        case 'nova': radius = 2.8; for (const o of near(radius)) { push_mob(s, o, m, 1); hurt_mob(s, rng, o, SWING_DAMAGE * power, m, d.element, blow); } break;
+        case 'frost': radius = 3.8; for (const o of near(radius)) { o.frozen = Math.max(o.frozen, is_boss(o.kind) ? power / 3 : power); hurt_mob(s, rng, o, SWING_DAMAGE * 0.8, m, 'ice'); mark_mob(o, 'ice', m, power); } break;
         case 'dash': {
             const struck = new Set<mob>();
             for (let i = 0; i < 18 && walk(s.tiles, m, fx, fy, 0.25); i++) for (const o of near(1.1)) struck.add(o);
-            for (const o of struck) hurt_mob(s, rng, o, SWING_DAMAGE * power, m, d.element);
+            for (const o of struck) { hurt_mob(s, rng, o, SWING_DAMAGE * power, m, d.element); mark_mob(o, 'dash', m); }
             break;
         }
         case 'bolt': {
@@ -352,7 +423,7 @@ function cast(s: lantern_state, rng: rng, m: miner, n: number) {
         case 'bomb': s.props.push({ kind: 'bomb', x: m.x, y: m.y, left: 1.3, power, tick: 0, owner: m.id }); break;
         case 'drill': {
             const sx = Math.abs(fx) >= Math.abs(fy) ? Math.sign(fx) : 0, sy = sx ? 0 : Math.sign(fy);
-            for (let i = 1; i <= Math.round(power); i++) { const x = m.x + sx * i, y = m.y + sy * i; if (x < 1 || y < 1 || x >= MAP_W - 1 || y >= MAP_H - 1) break; break_tile(s, tile_at(x, y), m); }
+            for (let i = 1; i <= Math.round(power); i++) { const x = m.x + sx * i, y = m.y + sy * i; if (x < 1 || y < 1 || x >= MAP_W - 1 || y >= MAP_H - 1) break; break_tile(s, rng, tile_at(x, y), m); }
             wake(s, m, NOISE_RANGE);
             break;
         }
@@ -393,8 +464,8 @@ function run_props(s: lantern_state, rng: rng, dt: number) {
         }
         if (p.kind === 'bomb' && p.left <= 0) {
             s.events.push({ e: 'boom', x: p.x, y: p.y, n: 2.6 });
-            for (const i of around(p, 2.6)) break_tile(s, i, owner);
-            for (const o of [...s.mobs]) if (gap(o, p) <= 3) hurt_mob(s, rng, o, SWING_DAMAGE * p.power, owner, 'none', true);
+            for (const i of around(p, 2.6)) break_tile(s, rng, i, owner);
+            for (const o of [...s.mobs]) if (gap(o, p) <= 3) hurt_mob(s, rng, o, SWING_DAMAGE * p.power, owner, 'none', 'heavy');
             wake(s, p, BOMB_NOISE);
         }
     }
@@ -411,7 +482,7 @@ function run_props(s: lantern_state, rng: rng, dt: number) {
         }
     }
     s.shots = s.shots.filter((b) => b.left > 0);
-    for (const z of s.zones) { z.left -= dt; if (z.left <= 0) { s.events.push({ e: 'slam', x: z.x, y: z.y, n: z.r }); for (const m of active(s)) if (gap(m, z) <= z.r) hurt_miner(s, m, z.damage, z.element); } }
+    for (const z of s.zones) { z.left -= dt; if (z.left <= 0) { s.events.push({ e: 'slam', x: z.x, y: z.y, n: z.r }); for (const m of active(s)) if (gap(m, z) <= z.r) { hurt_miner(s, m, z.damage, z.element); if (z.hold && m.hp > 0 && active(s).length > 1 && !s.miners.some((x) => x.held > 0)) { m.held = HOLD_S; m.free = 0; s.events.push({ e: 'hold', x: m.x, y: m.y, id: m.id }); } } } }
     s.zones = s.zones.filter((z) => z.left > 0);
 }
 
@@ -429,26 +500,51 @@ function find_path(s: lantern_state) {
     return dist;
 }
 
+/** 방패 기믹: 한 명은 쫓기며 시간을 끌고, 나머지는 기둥을 부순다. 혼자면 나눌 일이 없어 쓰지 않는다 */
+function raise_shield(s: lantern_state, rng: rng, o: mob) {
+    const team = active(s), bait = team[Math.floor(rng() * team.length)];
+    o.shield = 1; o.chase = bait.id;
+    // 쫓기는 사람이 묶여 있으면 달아날 수 없다. 기믹은 하나씩만 건다
+    for (const m of s.miners) m.held = 0;
+    s.zones = s.zones.filter((z) => !z.hold);
+    const turn = rng() * Math.PI * 2, count = team.length - 1;
+    for (let i = 0; i < count; i++) {
+        const at = { x: s.hearth.x, y: s.hearth.y }, a = turn + i * Math.PI * 2 / count;
+        for (let k = 0; k < 20 && gap(at, s.hearth) < 5; k++) walk(s.tiles, at, Math.cos(a), Math.sin(a), 0.28);
+        add_mob(s, 'pillar', at, 1, true);
+    }
+    s.events.push({ e: 'shield_up', x: o.x, y: o.y, id: 'all' });
+}
+
 /** 모든 공격은 바닥에 먼저 표시하거나 날아오는 것이 보인다. 보스에게 지면 내 탓이어야 한다 */
 function boss_act(s: lantern_state, rng: rng, o: mob, prey: miner) {
-    const angry = o.hp < o.max / 2, kind = MOBS[o.kind], minion = MINIONS[o.kind]!;
+    const angry = o.hp < o.max / 2, kind = MOBS[o.kind], minion = MINIONS[o.kind]!, team = active(s), alone = team.length === 1;
     const spray = (n: number) => { const turn = rng() * Math.PI; for (let i = 0; i < n; i++) { const a = turn + i * Math.PI * 2 / n; s.shots.push({ x: o.x, y: o.y, vx: Math.cos(a) * 4.5, vy: Math.sin(a) * 4.5, left: 2.4, damage: o.damage * 0.6, element: kind.element, owner: null, hit: [] }); } };
-    const mark = (x: number, y: number, r: number, left: number) => s.zones.push({ x, y, r, left, total: left, damage: o.damage * 1.3, element: kind.element });
-    const move = o.next++ % 3;
-    if (move === 0) for (const m of active(s)) mark(m.x, m.y, 1.9, 1.15);
-    else if (move === 1 && o.kind === 'boss_slime') spray(angry ? 14 : 9);
-    else if (move === 1) { const d = gap(prey, o) || 1; for (let i = 1; i <= 7; i++) mark(o.x + (prey.x - o.x) / d * i * 1.4, o.y + (prey.y - o.y) / d * i * 1.4, 1.1, 0.8 + i * 0.1); }
+    const warn = (x: number, y: number, r: number, left: number, hold = false) => s.zones.push({ x, y, r, left, total: left, damage: o.damage * (hold ? 0.5 : 1.3), element: kind.element, hold });
+    const moves = alone ? ['slam', 'own', 'call'] : ['slam', 'hold', 'own', 'call'];
+    const move = o.shield ? 'slam' : moves[o.next++ % moves.length];
+    if (move === 'slam') for (const m of team) warn(m.x, m.y, 1.9, alone ? 1.4 : 1.15);
+    else if (move === 'hold') { const m = team[Math.floor(rng() * team.length)]; if (!team.some((x) => x.held > 0)) warn(m.x, m.y, 1.5, 1.1, true); }
+    else if (move === 'own' && o.kind === 'boss_slime') spray(alone ? 7 : angry ? 14 : 9);
+    else if (move === 'own') { const d = gap(prey, o) || 1; for (let i = 1; i <= 7; i++) warn(o.x + (prey.x - o.x) / d * i * 1.4, o.y + (prey.y - o.y) / d * i * 1.4, 1.1, 0.8 + i * 0.1); }
     else {
         const room = 8 - s.mobs.length;
-        for (let i = 0; i < Math.min(room, 1 + active(s).length); i++) { const at = { x: o.x, y: o.y }; walk(s.tiles, at, rng() - 0.5, rng() - 0.5, 0.9); add_mob(s, minion, at, 1, true); }
-        if (angry) spray(8);
+        for (let i = 0; i < Math.min(room, alone ? 1 : 1 + team.length); i++) { const at = { x: o.x, y: o.y }; walk(s.tiles, at, rng() - 0.5, rng() - 0.5, 0.9); add_mob(s, minion, at, 1, true); }
+        if (angry && !alone) spray(8);
     }
-    o.act = angry ? 2.1 : 3;
+    o.act = alone ? (angry ? 3.2 : 4) : angry ? 2.1 : 3;
     s.events.push({ e: 'boss_act', x: o.x, y: o.y });
 }
 
 function move_mob(s: lantern_state, rng: rng, o: mob, dt: number) {
-    const prey = active(s).sort((a, b) => gap(a, o) - gap(b, o))[0], boss = is_boss(o.kind);
+    if (o.mark && (o.mark.left -= dt) <= 0) o.mark = null;
+    if (o.kind === 'pillar') return;
+    const boss = is_boss(o.kind), team = active(s).sort((a, b) => gap(a, o) - gap(b, o));
+    // 기믹 도중에 혼자 남으면 풀 수 없으니 바로 끝낸다
+    if (boss && o.shield && team.length < 2) { s.mobs = s.mobs.filter((x) => x.kind !== 'pillar'); drop_shield(s); }
+    if (o.chase && !team.some((m) => m.id === o.chase)) o.chase = team[0]?.id ?? null;
+    const prey = team.find((m) => m.id === o.chase) ?? team[0];
+    if (o.stun > 0) { o.stun -= dt; return; }
     o.cooldown = Math.max(0, o.cooldown - dt);
     if (o.frozen > 0) { o.frozen -= dt; return; }
     if (!prey) return;
@@ -457,6 +553,7 @@ function move_mob(s: lantern_state, rng: rng, o: mob, dt: number) {
         if (near <= (boss ? 7 : WAKE_RANGE) && clear_line(s.tiles, o, prey)) { o.awake = true; if (boss) s.events.push({ e: 'boss_wake', x: o.x, y: o.y, id: 'all' }); }
         return;
     }
+    if (boss && !o.shield && team.length > 1 && o.hp > 0 && SHIELD_AT.filter((k) => o.hp < o.max * k).length > o.raised) { o.raised++; raise_shield(s, rng, o); }
     if (boss && (o.act -= dt) <= 0) boss_act(s, rng, o, prey);
     const kind = MOBS[o.kind];
     if (kind.shoots && near <= kind.shoots && clear_line(s.tiles, o, prey)) {
@@ -477,7 +574,7 @@ function move_mob(s: lantern_state, rng: rng, o: mob, dt: number) {
         if (!Number.isFinite(s.path[best] ?? Infinity)) return;
         to = center(best);
     }
-    walk(s.tiles, o, to.x - o.x, to.y - o.y, Math.min(kind.speed * dt, gap(to, o)));
+    walk(s.tiles, o, to.x - o.x, to.y - o.y, Math.min(kind.speed * (o.shield ? SHIELD_CHASE : 1) * dt, gap(to, o)));
     // 한 점에 겹치면 몇 마리인지 알 수 없어서 서로 조금 밀어낸다
     for (const other of s.mobs) if (other !== o && gap(other, o) < 0.6) walk(s.tiles, o, o.x - other.x || 0.1, o.y - other.y || 0.1, dt);
 }
@@ -496,6 +593,17 @@ function hold_use(s: lantern_state, rng: rng, dt: number) {
         d.status = 'ok'; d.hp = REVIVE_HP; d.dark = 0; d.revive = 0;
         medic.stats.rescued++;
         s.events.push({ e: 'revive', x: d.x, y: d.y, id: d.id });
+    }
+    for (const d of active(s)) {
+        if (d.held <= 0) continue;
+        d.held -= dt;
+        d.hp -= HOLD_DRAIN * dt;
+        const friend = hands.find((m) => m !== d && m.held <= 0 && gap(m, d) <= USE_RANGE);
+        d.free = friend ? d.free + dt : 0;
+        if (d.free < FREE_S && active(s).length > 1) continue;
+        d.held = 0;
+        if (friend) friend.stats.rescued++;
+        s.events.push({ e: 'freed', x: d.x, y: d.y, id: d.id });
     }
     for (const c of s.chests) {
         if (c.open || !hands.some((m) => gap(m, c) <= USE_RANGE)) continue;
@@ -516,14 +624,22 @@ function make_camp(s: lantern_state, rng: rng) {
     s.hearth.progress = HEARTH_S;
     s.events.push({ e: 'clear', x: s.hearth.x, y: s.hearth.y });
     for (const m of s.miners) {
-        m.dx = m.dy = 0; m.attack = m.use = false; m.vote = null; m.chill = m.venom = m.dark = 0; m.safe = true;
+        m.dx = m.dy = 0; m.held = 0; m.attack = m.use = false; m.vote = null; m.chill = m.venom = m.dark = 0; m.safe = true;
         // 죽은 사람도 쉼터에서는 돌아온다. 친구들이 깨는 것을 오래 구경만 하면 나가 버린다
         if (m.status !== 'ok') { m.status = 'ok'; m.hp = max_hp(m) / 2; m.x = s.hearth.x + 0.8; m.y = s.hearth.y + 0.8; }
         m.hp = Math.max(m.hp, max_hp(m) * 0.7);
         m.rev++;
     }
-    const next = s.floor + 1;
-    s.next_boss = rng() < (next % BOSS_EVERY === 0 ? BOSS_ODDS : BOSS_ODDS_ELSE);
+    const next = s.floor + 1, pick = (): boss_kind => (rng() < 0.5 ? 'boss_slime' : 'boss_furnace');
+    if (s.omen && s.omen.floor <= s.floor) s.omen = null;
+    // 정해진 보스는 두 층 전부터 알려서 장비를 준비할 시간을 준다
+    if (!s.omen && (next + 1) % BOSS_EVERY === 0 && rng() < BOSS_ODDS) s.omen = { kind: pick(), floor: next + 1 };
+    else if (!s.omen && next % BOSS_EVERY !== 0 && rng() < BOSS_ODDS_ELSE) s.omen = { kind: pick(), floor: next };
+    s.next_boss = s.omen?.floor === next;
+    if (s.next_boss) {
+        const gift = WEAK_WEAPON[MOBS[s.omen!.kind].weak!]!;
+        for (const m of s.miners) if (!m.bag.some((g) => g.id === gift)) give_item(s, m, { id: gift, rarity: 0, level: 0 });
+    }
     const shuffle = <T>(list: T[]) => list.map((v) => ({ v, r: rng() })).sort((a, b) => a.r - b.r).map(({ v }) => v);
     const themes = shuffle(Object.keys(THEMES) as theme[]), perks = shuffle(Object.keys(PERKS) as perk[]);
     s.exits = [0, 1, 2].map((i) => ({ theme: themes[i], perk: perks[i] }));
@@ -535,7 +651,7 @@ function depart(s: lantern_state, rng: rng) {
     if (s.phase !== 'camp' || !here.length || here.some((m) => m.vote === null)) return;
     const count = s.exits.map((_, i) => here.filter((m) => m.vote === i).length), top = Math.max(...count);
     const ways = s.exits.filter((_, i) => count[i] === top), way = ways[Math.floor(rng() * ways.length)];
-    build_floor(s, rng, s.floor + 1, way, here.length, s.next_boss);
+    build_floor(s, rng, s.floor + 1, way, here.length, s.next_boss ? s.omen!.kind : null);
     s.miners.forEach((m, i) => { place(s, m, i); m.vote = null; m.cooldowns = {}; m.torches = Math.max(m.torches, 2); m.rev++; });
     s.events.push({ e: 'floor', x: s.camp.x, y: s.camp.y, n: s.floor });
     look(s);
@@ -545,20 +661,22 @@ export const speed_of = (s: { theme: theme }, m: { stat: stats; chill: number })
     PLAYER_SPEED * (1 + m.stat.speed / 100) * (1 - (s.theme === 'ice' ? ICE_SLOW : 0) * (1 - m.stat.ice / 100)) * (m.chill > 0 ? 0.65 : 1);
 
 function run_miner(s: lantern_state, rng: rng, m: miner, dt: number) {
-    if (m.dx || m.dy) { m.face_x = m.dx; m.face_y = m.dy; }
+    const tied = m.held > 0;
+    if ((m.dx || m.dy) && !tied) { m.face_x = m.dx; m.face_y = m.dy; }
     const before = { x: m.x, y: m.y };
-    if (m.dx || m.dy) walk(s.tiles, m, m.dx, m.dy, speed_of(s, m) * dt);
+    if ((m.dx || m.dy) && !tied) walk(s.tiles, m, m.dx, m.dy, speed_of(s, m) * dt);
     m.swap = Math.max(0, m.swap - dt);
     const tempo = s.theme === 'ice' ? 1 - ICE_SLOW * (1 - m.stat.ice / 100) : 1;
     for (const k of Object.keys(m.cooldowns)) if ((m.cooldowns[k] -= dt * tempo) <= 0) delete m.cooldowns[k];
     m.swing = Math.max(0, m.swing - dt);
-    if (m.attack && !m.swing) swing(s, rng, m);
+    if (tied) m.swing = Math.max(m.swing, 0.1);
+    else if (m.attack && !m.swing) swing(s, rng, m);
     else if ((m.dx || m.dy) && !m.swing && gap(before, m) < 0.02) {
         // 벽에 대고 걷기만 해도 파 나간다
         const auto = worn(m).map((g) => AUTO_DIG[g.id]).find(Boolean);
-        if (auto && dig(s, m)) m.swing = SWING_S / auto;
+        if (auto && dig(s, rng, m)) m.swing = SWING_S / auto;
     }
-    const pet = Object.entries(AUTO_ATTACK).find(([id]) => wears(m, id))?.[1];
+    const pet = tied ? undefined : Object.entries(AUTO_ATTACK).find(([id]) => wears(m, id))?.[1];
     if (pet && (m.fly -= dt) <= 0) {
         const foe = nearest_mob(s, m, pet.range);
         m.fly = foe ? pet.every : 0.2;
@@ -566,7 +684,7 @@ function run_miner(s: lantern_state, rng: rng, m: miner, dt: number) {
     }
     m.chill = Math.max(0, m.chill - dt);
     if (m.venom > 0) { m.venom -= dt; m.hp -= 2.5 * (1 - m.stat.poison / 100) * dt; }
-    if (s.theme === 'fire') m.hp -= FIRE_DRAIN * (1 - m.stat.fire / 100) * dt;
+    if (s.theme === 'fire') m.hp -= FIRE_DRAIN * (1 - m.stat.fire / 100) * (merged(s, m) ? FIRE_TOGETHER : 1) * dt;
     m.shield_left -= dt;
     if (m.shield_left <= 0) m.shield = 0;
     const lit = is_lit(s, m);
@@ -593,7 +711,7 @@ export function tick_lantern(s: lantern_state, dt: number, ctx: game_ctx) {
     run_props(s, ctx.rng, dt);
     for (const m of s.miners) {
         if (m.status === 'down') { m.bleed -= dt; if (m.bleed <= 0) { m.status = 'dead'; s.events.push({ e: 'dead', x: m.x, y: m.y, id: m.id }); } }
-        else if (m.status === 'ok' && m.hp <= 0) { m.hp = 0; m.status = 'down'; m.bleed = BLEED_S; m.revive = 0; m.chill = m.venom = m.shield = 0; s.events.push({ e: 'down', x: m.x, y: m.y, id: m.id }); }
+        else if (m.status === 'ok' && m.hp <= 0) { m.hp = 0; m.status = 'down'; m.held = 0; m.bleed = BLEED_S; m.revive = 0; m.chill = m.venom = m.shield = 0; s.events.push({ e: 'down', x: m.x, y: m.y, id: m.id }); }
     }
     hold_use(s, ctx.rng, dt);
     // 멀쩡한 사람이 새로고침하느라 잠깐 끊긴 것일 수 있다. 그때는 쓰러진 사람의 남은 시간만큼 기다려 준다
@@ -603,6 +721,16 @@ export function tick_lantern(s: lantern_state, dt: number, ctx: game_ctx) {
     look(s);
 }
 export const bank_of = (m: miner) => Math.floor(m.ore * BANK_RATE);
+
+// ---- 명예의 전당 ----
+
+/** 1인, 2인, 3~4인. 사람 수가 다르면 난이도도 달라 한 줄로 세울 수 없다 */
+export type hall_size = 1 | 2 | 3;
+export const HALL_NAMES: Record<hall_size, string> = { 1: '1인', 2: '2인', 3: '3~4인' };
+export interface hall_row { floor: number; seconds: number; names: string[] }
+export interface hall_rank { size: hall_size; rank: number; floor: number }
+/** 도중에 나간 사람도 센다. 넷이 깨고 혼자 남아 1인 기록으로 올리는 것을 막는다 */
+export const hall_size_of = (s: lantern_state) => Math.min(3, s.miners.length) as hall_size;
 
 // ---- 입력 ----
 
@@ -708,19 +836,20 @@ export function view_lantern(s: lantern_state, id: string) {
         phase: s.phase, floor: s.floor, theme: s.theme, perk: s.perk, time: short(s.time), total: short(s.total), camp: s.camp, torches: s.torches.map(spot),
         hearth: s.hearth.found ? { x: s.hearth.x, y: s.hearth.y, progress: short(s.hearth.progress) } : null,
         hint: DIRS[(Math.round(angle / (Math.PI / 4)) + 8) % 8],
-        boss_floor: s.boss, guarded: guarded(s), boss: boss ? { name: MOBS[boss.kind].name, hp: boss.hp, max: boss.max } : null,
-        exits: s.exits, next_boss: s.next_boss,
+        boss_floor: s.boss, guarded: guarded(s), boss: boss ? { id: boss.id, name: MOBS[boss.kind].name, hp: boss.hp, max: boss.max, shield: boss.shield > 0, stun: boss.stun > 0, chase: boss.chase } : null,
+        exits: s.exits, next_boss: s.next_boss, omen: s.omen && { ...s.omen, name: MOBS[s.omen.kind].name, weak: MOBS[s.omen.kind].weak!, tip: MOBS[s.omen.kind].tip! },
+        glints: s.phase === 'play' ? s.tiles.flatMap((t, i) => (t === GLOOM && active(s).some((m) => gap(m, center(i)) <= GLINT_RANGE) ? [i] : [])) : [],
         miners: s.miners.map((m) => ({
             id: m.id, name: m.name, color: m.color, ...spot(m), fx: short(m.face_x), fy: short(m.face_y), moving: !!(m.dx || m.dy),
             hp: Math.ceil(m.hp), max: max_hp(m), shield: Math.ceil(m.shield), status: m.status, away: m.away, swing: short(m.swing), safe: m.safe, merged: m.status === 'ok' && !m.away && merged(s, m),
-            light: short(light_of(m, merged(s, m))), bleed: Math.ceil(m.bleed), revive: short(m.revive), chill: m.chill > 0, venom: m.venom > 0, vote: m.vote, stats: m.stats,
+            light: short(light_of(m, merged(s, m))), bleed: Math.ceil(m.bleed), revive: short(m.revive), held: m.held > 0, free: short(m.free), chill: m.chill > 0, venom: m.venom > 0, vote: m.vote, stats: m.stats,
             look: worn(m).map((g) => g.id),
         })),
-        mobs: s.mobs.filter((o) => sees(s, o)).map((o) => ({ id: o.id, kind: o.kind, ...spot(o), hp: o.hp, max: o.max, awake: o.awake, frozen: o.frozen > 0 })),
+        mobs: s.mobs.filter((o) => sees(s, o) || o.kind === 'pillar').map((o) => ({ id: o.id, kind: o.kind, ...spot(o), hp: o.hp, max: o.max, awake: o.awake, frozen: o.frozen > 0, mark: o.mark?.kind ?? null, stun: o.stun > 0, shield: o.shield > 0 })),
         chests: s.chests.filter((c) => c.found).map((c) => ({ x: c.x, y: c.y, open: c.open })),
         shots: s.shots.filter((b) => sees(s, b)).map((b) => ({ ...spot(b), element: b.element, mine: !!b.owner })),
         // 맞기 전에 피할 수 있어야 하므로 내 발밑의 경고는 어두워도 보낸다
-        zones: s.zones.map((z) => ({ ...spot(z), r: z.r, rate: short(1 - z.left / z.total) })),
+        zones: s.zones.map((z) => ({ ...spot(z), r: z.r, rate: short(1 - z.left / z.total), hold: !!z.hold })),
         props: s.props.map((p) => ({ kind: p.kind, ...spot(p), left: short(p.left) })),
         cracks: Object.entries(s.cracks).filter(([i]) => s.seen[+i]).map(([i, n]) => [+i, short(n)]),
         events: s.events.filter((e) => e.id || sees(s, e)).map((e) => ({ ...e, ...spot(e) })),

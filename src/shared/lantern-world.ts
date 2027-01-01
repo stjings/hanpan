@@ -1,8 +1,8 @@
 /** 지도, 이동, 시야. 게임 규칙과 브라우저가 함께 쓴다. 거리 단위는 '칸', 시간 단위는 '초'다 */
 export const MAP_W = 44;
 export const MAP_H = 32;
-export const FLOOR = 0, DIRT = 1, ORE = 2, BEDROCK = 3, WOOD = 4, CRYSTAL = 5, UNKNOWN = 9;
-export const DIG_HITS: Record<number, number> = { [DIRT]: 3, [ORE]: 5, [WOOD]: 2, [CRYSTAL]: 7 };
+export const FLOOR = 0, DIRT = 1, ORE = 2, BEDROCK = 3, WOOD = 4, CRYSTAL = 5, GLOOM = 6, UNKNOWN = 9;
+export const DIG_HITS: Record<number, number> = { [DIRT]: 3, [ORE]: 5, [WOOD]: 2, [CRYSTAL]: 7, [GLOOM]: 6 };
 const BODY = 0.3;
 const CRYSTAL_FLOOR = 3;
 
@@ -52,6 +52,9 @@ export function make_map(rng: () => number, wish: map_wish) {
         if (roll < ore + 0.06) return WOOD;
         return wish.floor >= CRYSTAL_FLOOR && roll > (wish.rich ? 0.98 : 0.99) ? CRYSTAL : DIRT;
     });
+    // 어둠광석은 불빛에 닿으면 평범해진다. 시작 모닥불이 비추는 곳에는 두지 않는다
+    const veins = tiles.map((t, i) => ({ t, i })).filter(({ t, i }) => t === DIRT && gap(center(i), camp) > 9 && gap(center(i), hearth) > arena + 1).map(({ i }) => i);
+    for (let n = wish.rich ? 9 : 6; n > 0 && veins.length; n--) tiles[veins.splice(Math.floor(rng() * veins.length), 1)[0]] = GLOOM;
     // 상자는 사방이 벽인 곳에 묻는다. 지나가다 줍는 것이 아니라 찾아 파야 비밀 방 같은 맛이 난다
     const chests: point[] = [];
     for (let i = 0; i < 300 && chests.length < wish.chests; i++) {

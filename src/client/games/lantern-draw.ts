@@ -1,4 +1,4 @@
-import { BEDROCK, CRYSTAL, FLOOR, HEARTH_S, LIGHT_CAMP, LIGHT_FLARE, LIGHT_TORCH, MAP_H, MAP_W, ORE, PLAYER_SPEED, REVIVE_S, UNKNOWN, WOOD, walk, type lantern_event, type lantern_view, type theme } from '../../shared/lantern.ts';
+import { BEDROCK, COMBOS, CRYSTAL, FLOOR, FREE_S, GLOOM, HEARTH_S, LIGHT_CAMP, LIGHT_FLARE, LIGHT_TORCH, MAP_H, MAP_W, ORE, PLAYER_SPEED, REVIVE_S, UNKNOWN, WOOD, walk, type combo, type lantern_event, type lantern_view, type theme } from '../../shared/lantern.ts';
 import { COLORS, HERO_H, draw, draw_hero, has_sprite } from '../sprite.tsx';
 
 const T = 16;
@@ -14,6 +14,8 @@ const LOOKS: Record<theme, string[]> = {
     fire: ['#40292a', '#3a2425', '#6e2c1c', '#6b3730', '#8a4434', '#40201f', '#2a1214', '#e0662e'],
     poison: ['#38432f', '#343d2c', '#4d5c36', '#6a5578', '#7d6690', '#3f3049', '#291e32', '#a3c457'],
 };
+const GLINT = '#7DF5E1';
+const BIND = '#C48BFF';
 const ELEMENTS: Record<string, string> = { none: '#FFF8E7', fire: '#FF8A2A', ice: '#9BE4FF', poison: '#B6E04A' };
 const GAINS: Record<string, [string, string]> = { ore: ['m_ore', '#FFD34D'], wood: ['m_wood', '#E0A868'], gel: ['m_gel', '#8BE08A'], crystal: ['m_crystal', '#D9A6FF'] };
 
@@ -77,7 +79,15 @@ export class lantern_scene {
         const line = (color: string) => this.effects.push({ x: e.x, y: e.y, x2: e.x2!, y2: e.y2!, r: 0, color, age: 0, life: 0.12, line: true });
         const mine = e.id === this.you;
         switch (e.e) {
-            case 'hit': pop(e.k === 'weak' ? `${e.n}!` : String(e.n), e.k === 'weak' ? '#FFD34D' : '#FFF8E7'); break;
+            case 'hit': pop(e.k === 'weak' ? `${e.n}!` : String(e.n), e.k === 'weak' ? '#FFD34D' : e.k === 'shield' ? '#8E8799' : '#FFF8E7'); break;
+            case 'combo': pop(`${COMBOS[e.k as combo].name}!${e.n ? ' 협공' : ''}`, '#FFD34D'); ring(2.4, e.k === 'crush' ? '#FFB03A' : '#9BE4FF', 0.45); this.shake = 0.25; break;
+            case 'gloom': ring(1.2, GLINT, 0.5); break;
+            case 'fade': ring(0.7, '#8E8799', 0.4); break;
+            case 'hold': pop('붙잡혔다!', BIND); this.shake = mine ? 0.3 : 0.1; break;
+            case 'freed': pop('풀려났다!', '#9BE8A6'); break;
+            case 'shield_up': ring(3, BIND, 0.7); this.shake = 0.5; break;
+            case 'pillar': ring(1.6, BIND, 0.5); this.shake = 0.25; break;
+            case 'stun': pop('쓰러졌다!', '#FFD34D'); ring(3, '#FFD34D', 0.6); this.shake = 0.5; break;
             case 'hurt': pop(`-${e.n}`, '#FF6A55'); if (mine) this.shake = 0.18; break;
             case 'block': pop('막음', '#9BE4FF'); break;
             case 'gain': pop(`+${Math.round(e.n!)}`, GAINS[e.k!][1], GAINS[e.k!][0]); break;
@@ -99,7 +109,7 @@ export class lantern_scene {
         const real = this.view!.miners.find((m) => m.id === this.you);
         if (!real) return;
         if (!this.me || Math.hypot(real.x - this.me.x, real.y - this.me.y) > SNAP) this.me = { x: real.x, y: real.y };
-        const going = real.status === 'ok' && this.view!.phase !== 'dead' && (this.keys.dx || this.keys.dy);
+        const going = real.status === 'ok' && !real.held && this.view!.phase !== 'dead' && (this.keys.dx || this.keys.dy);
         if (going) walk(this.known, this.me, this.keys.dx, this.keys.dy, this.speed * (real.chill ? 0.65 : 1) * dt);
         const pull = Math.min(1, dt * (going ? 1.5 : 9));
         this.me.x += (real.x - this.me.x) * pull;
@@ -144,8 +154,9 @@ export class lantern_scene {
         g.drawImage(image('hearth_lit'), camp.x - 8, camp.y - 10);
         for (const z of v.zones) {
             const p = px(z), r = z.r * T;
-            g.fillStyle = 'rgba(255,50,30,.22)'; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
-            g.fillStyle = 'rgba(255,90,40,.4)'; g.beginPath(); g.arc(p.x, p.y, r * z.rate, 0, 7); g.fill();
+            // 맞으면 아픈 것과 붙잡히는 것은 피해야 할 절박함이 달라 색을 나눈다
+            g.fillStyle = z.hold ? 'rgba(150,70,255,.28)' : 'rgba(255,50,30,.22)'; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
+            g.fillStyle = z.hold ? 'rgba(196,139,255,.5)' : 'rgba(255,90,40,.4)'; g.beginPath(); g.arc(p.x, p.y, r * z.rate, 0, 7); g.fill();
         }
         // 아래쪽에 있는 것이 앞에 보이도록 세로 위치 순으로 그린다
         const things: { y: number; run: () => void }[] = [];
@@ -161,6 +172,7 @@ export class lantern_scene {
             if (v.phase === 'play' && v.hearth!.progress > 0) this.gauge(g, p.x, p.y - 16, v.hearth!.progress / HEARTH_S, '#F08A24');
         } }); }
         for (const o of v.mobs) {
+            if (o.kind === 'pillar') { const p = px(o); things.push({ y: o.y, run: () => this.pillar(g, p.x, p.y) }); continue; }
             const b = this.body_of(`m${o.id}`, o, dt), p = px(b), boss = o.kind.startsWith('boss_'), size = boss ? 48 : 16;
             const hop = o.frozen ? 0 : o.kind === 'bat' ? Math.sin(now * 12 + o.id) * 2 - 3 : o.kind === 'golem' || o.kind === 'boss_furnace' ? -Math.abs(Math.sin(now * 4 + o.id)) : o.awake ? -Math.abs(Math.sin(now * 7 + o.id)) * 3 : 0;
             things.push({ y: b.y, run: () => {
@@ -178,6 +190,7 @@ export class lantern_scene {
         things.sort((a, b) => a.y - b.y).forEach((t) => t.run());
 
         if (v.phase !== 'camp') this.darken(g, w, h, cx, cy, now);
+        this.signs(g, v, px, now);
         for (const b of v.shots) { const p = px(b); g.fillStyle = '#1B1410'; g.fillRect(p.x - 3, p.y - 7, 6, 6); g.fillStyle = b.mine ? '#FFF8E7' : ELEMENTS[b.element]; g.fillRect(p.x - 2, p.y - 6, 4, 4); g.fillStyle = ELEMENTS[b.element]; g.fillRect(p.x - 1, p.y - 5, 2, 2); }
         for (const e of this.effects) {
             e.age += dt;
@@ -203,6 +216,52 @@ export class lantern_scene {
         }
         for (const f of this.floats) { f.age += dt; const p = px(f), y = Math.round(p.y - 8 - f.age * 16); if (f.icon && has_sprite(f.icon)) g.drawImage(image(f.icon), p.x - 16, y - 9, 12, 12); this.label(g, f.text, p.x + (f.icon ? 4 : 0), y, f.color); }
         this.floats = this.floats.filter((f) => f.age < FLOAT_S);
+    }
+
+    /** 어둠에 묻히면 안 되는 것들. 반짝임은 안 보이는 벽 속에서도 보여야 유혹이 된다 */
+    signs(g: CanvasRenderingContext2D, v: lantern_view, px: (p: body) => body, now: number) {
+        for (const i of v.glints) {
+            const beat = Math.sin(now * 3 + i * 1.7), p = px({ x: (i % MAP_W) + 0.5, y: Math.floor(i / MAP_W) + 0.5 });
+            if (beat < -0.3) continue;
+            const r = beat > 0.6 ? 3 : 2;
+            g.fillStyle = GLINT; g.fillRect(p.x - r, p.y, r * 2 + 1, 1); g.fillRect(p.x, p.y - r, 1, r * 2 + 1);
+            g.fillStyle = '#FFFFFF'; g.fillRect(p.x, p.y, 1, 1);
+        }
+        const boss = v.boss && v.mobs.find((o) => o.id === v.boss!.id), at = boss && px(this.bodies.get(`m${boss.id}`) ?? boss);
+        for (const o of v.mobs) {
+            const p = px(o.kind === 'pillar' ? o : this.bodies.get(`m${o.id}`) ?? o), top = p.y - (o.kind.startsWith('boss_') ? 46 : 18);
+            if (o.kind === 'pillar') {
+                if (at) this.dashes(g, p, { x: at.x, y: at.y - 16 }, BIND, now);
+                this.pillar(g, p.x, p.y); this.gauge(g, p.x, p.y - 24, o.hp / o.max, BIND);
+            }
+            if (o.mark) { const ice = o.mark === 'ice'; g.fillStyle = '#1B1410'; g.fillRect(p.x - 4, top - 4, 9, 9); g.fillStyle = ice ? '#9BE4FF' : '#FFB03A'; if (ice) { g.fillRect(p.x - 2, top, 5, 1); g.fillRect(p.x, top - 2, 1, 5); } else { g.fillRect(p.x, top - 3, 1, 4); g.fillRect(p.x, top + 2, 1, 1); } }
+            if (o.stun) for (let k = 0; k < 4; k++) { const a = now * 4 + k * Math.PI / 2; g.fillStyle = '#FFD34D'; g.fillRect(Math.round(p.x + Math.cos(a) * 16) - 1, Math.round(top + Math.sin(a) * 4) - 1, 3, 3); }
+        }
+        if (at && v.boss!.shield) {
+            g.strokeStyle = BIND; g.lineWidth = 2; g.globalAlpha = 0.6 + Math.sin(now * 6) * 0.25;
+            g.beginPath(); g.arc(at.x, at.y - 16, 28, 0, 7); g.stroke(); g.globalAlpha = 1;
+        }
+        const bait = v.boss?.chase && v.miners.find((m) => m.id === v.boss!.chase);
+        if (at && bait) { const p = px(this.bodies.get(bait.id) ?? bait); this.dashes(g, { x: at.x, y: at.y - 8 }, p, '#FF5A3A', now); this.label(g, '쫓기는 중', p.x, p.y + 25, '#FF8A76'); }
+        for (const m of v.miners) {
+            if (!m.held || m.away) continue;
+            const p = px(this.bodies.get(m.id) ?? m);
+            for (let k = -6; k <= 6; k += 4) { g.fillStyle = '#1B1410'; g.fillRect(p.x + k - 1, p.y - 13, 3, 21); g.fillStyle = BIND; g.fillRect(p.x + k, p.y - 12, 1, 19); }
+            this.gauge(g, p.x, p.y - 20, m.free / FREE_S, '#9BE8A6');
+            if (m.id !== this.you) this.label(g, 'E 풀어 주기', p.x, p.y + 25, BIND);
+        }
+    }
+
+    dashes(g: CanvasRenderingContext2D, a: body, b: body, color: string, now: number) {
+        g.strokeStyle = color; g.lineWidth = 1; g.globalAlpha = 0.75; g.setLineDash([4, 4]); g.lineDashOffset = -now * 24;
+        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+        g.setLineDash([]); g.globalAlpha = 1;
+    }
+
+    pillar(g: CanvasRenderingContext2D, x: number, y: number) {
+        const box = (ox: number, oy: number, bw: number, bh: number, color: string) => { g.fillStyle = color; g.fillRect(x + ox, y + oy, bw, bh); };
+        box(-8, 2, 16, 6, '#1B1410'); box(-7, 3, 14, 4, '#5B5470'); box(-6, -14, 12, 17, '#1B1410'); box(-5, -13, 10, 16, '#7A7194'); box(2, -13, 3, 16, '#544C6B');
+        box(-8, -17, 16, 5, '#1B1410'); box(-7, -16, 14, 3, '#9990B5'); box(-3, -9, 6, 8, '#1B1410'); box(-2, -8, 4, 6, BIND); box(-2, -8, 1, 4, '#F0D9FF');
     }
 
     miner(g: CanvasRenderingContext2D, m: lantern_view['miners'][number], p: body, now: number) {
@@ -258,6 +317,7 @@ export class lantern_scene {
         if (this.known[i + 1] === FLOOR) g.fillRect(x + T - 1, y, 1, T);
         if (t === WOOD) for (const [bx, by, bw, bh] of [[2, 1, 3, 14], [11, 1, 3, 14], [1, 3, 14, 3]]) { g.fillStyle = '#1B1410'; g.fillRect(x + bx - 1, y + by - 1, bw + 2, bh + 2); g.fillStyle = '#C08A4E'; g.fillRect(x + bx, y + by, bw, bh); g.fillStyle = '#8A5A2B'; g.fillRect(x + bx + (bw > 4 ? 0 : bw - 1), y + by + (bw > 4 ? bh - 1 : 0), bw > 4 ? bw : 1, bw > 4 ? 1 : bh); }
         if (t === CRYSTAL) for (const [bx, by, bh] of [[3, 5, 8], [7, 2, 12], [11, 6, 7]]) { g.fillStyle = '#1B1410'; g.fillRect(x + bx - 1, y + by - 1, 5, bh + 2); g.fillStyle = '#B57BEA'; g.fillRect(x + bx, y + by, 3, bh); g.fillStyle = '#F0D9FF'; g.fillRect(x + bx, y + by, 1, bh - 2); }
+        if (t === GLOOM) for (const [bx, by, bw] of [[3, 3, 4], [9, 6, 4], [4, 10, 3]]) { g.fillStyle = '#0A1620'; g.fillRect(x + bx - 1, y + by - 1, bw + 2, bw + 2); g.fillStyle = '#2FA89B'; g.fillRect(x + bx, y + by, bw, bw); g.fillStyle = GLINT; g.fillRect(x + bx, y + by, bw - 1, 1); g.fillRect(x + bx, y + by, 1, bw - 1); }
         if (t === ORE) for (let k = 0; k < 4; k++) {
             const ox = x + 2 + Math.floor(noise(i, k + 30) * 10), oy = y + 2 + Math.floor(noise(i, k + 50) * 10);
             g.fillStyle = '#1B1410'; g.fillRect(ox - 1, oy - 1, 4, 4); g.fillStyle = '#FFD34D'; g.fillRect(ox, oy, 2, 2); g.fillStyle = '#FFF8E7'; g.fillRect(ox, oy, 1, 1);
@@ -312,12 +372,13 @@ export function draw_minimap(c: HTMLCanvasElement, known: number[], v: lantern_v
     g.clearRect(0, 0, MAP_W, MAP_H);
     known.forEach((t, i) => {
         if (t === UNKNOWN) return;
-        g.fillStyle = t === FLOOR ? '#8d7468' : t === ORE ? '#FFD34D' : t === WOOD ? '#C08A4E' : t === CRYSTAL ? '#D9A6FF' : t === BEDROCK ? '#3b384b' : '#4a3226';
+        g.fillStyle = t === FLOOR ? '#8d7468' : t === ORE ? '#FFD34D' : t === WOOD ? '#C08A4E' : t === CRYSTAL ? '#D9A6FF' : t === GLOOM ? GLINT : t === BEDROCK ? '#3b384b' : '#4a3226';
         g.fillRect(i % MAP_W, Math.floor(i / MAP_W), 1, 1);
     });
     const dot = (p: body, color: string, r = 1) => { g.fillStyle = color; g.fillRect(Math.floor(p.x) - (r - 1), Math.floor(p.y) - (r - 1), r * 2 - 1, r * 2 - 1); };
     for (const p of [v.camp, ...v.torches]) dot(p, '#F08A24');
     for (const c of v.chests) if (!c.open) dot(c, '#5FD873', 2);
     if (v.hearth) dot(v.hearth, '#FFF8E7', 2);
+    for (const o of v.mobs) if (o.kind === 'pillar') dot(o, BIND, 2);
     for (const m of v.miners) if (!m.away && m.status !== 'dead') dot(m, m.id === you ? '#FFF8E7' : COLORS[m.color][0], m.id === you ? 1 : 2);
 }

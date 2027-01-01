@@ -8,7 +8,7 @@ async function until(what: string, ok: () => unknown, ms = 10000) { const end = 
 const open_room = async () => ((await (await fetch(`${BASE}/api/lantern`, { method: 'POST' })).json()) as any).code as string;
 
 class guest {
-    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
+    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; rank: any = null; gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
     name: string; code: string; token: string;
     constructor(name: string, code: string, token: string = crypto.randomUUID()) { this.name = name; this.code = code; this.token = token; }
     async join() {
@@ -16,6 +16,7 @@ class guest {
         this.ws.onmessage = (e) => {
             const m = JSON.parse(e.data as string);
             if (m.t === 'gear') { this.gear = m.gear; this.gears++; }
+            else if (m.t === 'rank') this.rank = m.rank;
             else if (m.t === 'error') return;
             else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = [...m.known].map(Number); }
             else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known[i] = t; this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
@@ -31,7 +32,7 @@ class guest {
         if (this.view.phase === 'dead' || !this.gear) return;
         const a = bot_keys(this.view, this.known, this.room.you, true, this.plan), text = JSON.stringify(a);
         if (text !== this.last) { this.last = text; this.send({ t: 'act', a }); }
-        if (this.ticks.length % 4 === 0) for (const a of bot_taps(this.view, this.gear, this.cooldowns, this.room.you)) this.send({ t: 'act', a });
+        if (this.ticks.length % 4 === 0) for (const a of bot_taps(this.view, this.known, this.gear, this.cooldowns, this.room.you)) this.send({ t: 'act', a });
     }
 }
 
@@ -47,8 +48,16 @@ async function full_play(n: number) {
     await sleep(150);
     assert.ok(all.every((g) => g.view.floor === all[0].view.floor && g.known.join() === all[0].known.join()), '모두 같은 결과와 지도를 본다');
     const gaps = all[0].ticks.slice(1).map((t, i) => t - all[0].ticks[i]).sort((a, b) => a - b), sec = (all[0].ticks.at(-1)! - all[0].ticks[0]) / 1000;
+    const top = all[0].view.phase === 'camp' ? all[0].view.floor : all[0].view.floor - 1;
+    if (top) {
+        // 순위표는 15초쯤 캐시될 수 있어 주소를 다르게 부른다
+        const hall = await (await fetch(`${BASE}/api/lantern/hall?${crypto.randomUUID()}`)).json() as any[][], row = all[0].rank && hall[all[0].rank.size - 1][all[0].rank.rank - 1];
+        assert.equal(all[0].rank?.size, Math.min(3, n)); assert.equal(all[0].rank.floor, top);
+        assert.ok(all[0].rank.rank > 20 || hall[all[0].rank.size - 1].some((x) => x.floor === top && x.names.length === n), `명예의 전당에 올라간다 ${JSON.stringify(row)}`);
+        assert.ok(all.every((g) => !JSON.stringify(hall).includes(g.token)));
+    }
     for (const g of all) g.ws.close();
-    return `${n}명: ${all[0].view.floor}층 ${all[0].view.phase} ${all[0].view.total}초, 가방 전송 ${all[0].gears}번, 초당 ${(gaps.length / sec).toFixed(1)}번, 간격 중간 ${gaps[gaps.length >> 1]}ms 상위1% ${gaps[Math.floor(gaps.length * 0.99)]}ms, 1인 ${(all[0].bytes / sec / 1024).toFixed(1)}KB/초`;
+    return `${n}명: 명예의 전당 ${all[0].rank ? `${all[0].rank.rank}위` : '기록 없음'}, ${all[0].view.floor}층 ${all[0].view.phase} ${all[0].view.total}초, 가방 전송 ${all[0].gears}번, 초당 ${(gaps.length / sec).toFixed(1)}번, 간격 중간 ${gaps[gaps.length >> 1]}ms 상위1% ${gaps[Math.floor(gaps.length * 0.99)]}ms, 1인 ${(all[0].bytes / sec / 1024).toFixed(1)}KB/초`;
 }
 
 async function edges() {

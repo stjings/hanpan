@@ -14,6 +14,8 @@ export default {
         const origin = req.headers.get('Origin');
         if (origin && new URL(origin).host !== url.host) return new Response('forbidden', { status: 403 });
 
+        if (url.pathname === '/api/lantern/hall' && req.method === 'GET') return Response.json(await env.BOOK.get(env.BOOK.idFromName('book')).hall(), { headers: { 'Cache-Control': 'public, max-age=15' } });
+
         // 마지막 등불은 실시간으로 도는 서버가 따로 있어 방 종류를 주소에서 나눈다
         const match = url.pathname.match(/^\/api\/(rooms|lantern)(?:\/([A-Z0-9]+)\/ws)?$/);
         if (!match) return new Response('not found', { status: 404 });

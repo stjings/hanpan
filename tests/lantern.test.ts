@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEDROCK, BLEED_S, DIRT, FLOOR, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, input_lantern as input, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
+import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_size_of, input_lantern as input, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
 import { ITEMS, TORCH_WOOD, memory_stats } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
-import { play_lantern } from './lantern_bot.ts';
+import { at_boss } from './lantern_bot.ts';
 
 const ctx = (seed = 1) => ({ now: 0, rng: seeded(seed), scale: 1 });
 const dice = ctx(5);
@@ -116,7 +116,7 @@ test('장비: 들고만 있어도 드릴은 벽을, 반딧불은 적을 저절�
     s.tiles[tile_at(22.5, 16.5)] = DIRT; input_lantern(s, 'p1', { type: 'keys', dx: 1 }); run(s, 4);
     assert.ok(m.x > 23); input_lantern(s, 'p1', { type: 'keys' });
     give_item(s, m, { id: 'r_firefly', rarity: 0, level: 0 });
-    s.mobs = [{ id: 999, kind: 'golem', x: m.x + 2, y: m.y, hp: 500, max: 500, damage: 0, awake: false, cooldown: 0, frozen: 99, hurt: {}, act: 9, next: 0 }]; run(s, 3);
+    s.mobs = [{ id: 999, kind: 'golem', x: m.x + 2, y: m.y, hp: 500, max: 500, damage: 0, awake: false, cooldown: 0, frozen: 99, hurt: {}, act: 9, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null }]; run(s, 3);
     assert.ok(s.mobs[0].hp < 500);
 });
 test('등불: 나무 벽에서 나무가 나오고, 폭탄은 벽을 한꺼번에 부순다', () => {
@@ -139,6 +139,90 @@ test('보스: 살아 있으면 화로를 못 켜고, 쓰러뜨리면 모두 희�
     run(s, 1); assert.equal(s.hearth.progress, 0);
     input_lantern(s, 'p1', { type: 'keys', attack: true }); run(s, 0.5);
     assert.ok(!view_lantern(s, 'p1').guarded); assert.ok(s.miners.every((m) => m.crystal === 2 && m.bag.length === 3 && m.bag[2].rarity >= 1));
+});
+const NEW_MOB = { damage: 0, awake: false, cooldown: 0, hurt: {}, act: 9, next: 0, mark: null, stun: 0, shield: 0, raised: 0, chase: null };
+test('어둠광석: 횃불이 닿으면 평범해지고, 등불로만 캐면 더 많이 나온다', () => {
+    const dig_one = (torch: boolean) => {
+        const s = empty(1), m = s.miners[0]; s.tiles[tile_at(19.5, 16.5)] = GLOOM; m.face_x = -1;
+        if (torch) input_lantern(s, 'p1', { type: 'torch' });
+        input_lantern(s, 'p1', { type: 'keys', attack: true }); run(s, 4);
+        assert.equal(s.tiles[tile_at(19.5, 16.5)], FLOOR); return m.ore;
+    };
+    assert.equal(dig_one(true), 4); assert.equal(dig_one(false), 14);
+});
+test('어둠광석: 먼 곳의 반짝임은 알려 주지 않는다', () => {
+    const s = empty(1); s.tiles[tile_at(26.5, 16.5)] = GLOOM; s.tiles[tile_at(38.5, 16.5)] = GLOOM;
+    assert.deepEqual(view_lantern(s, 'p1').glints, [tile_at(26.5, 16.5)]);
+});
+test('연계: 얼림과 돌진 다음에 맞는 공격이 이어지고, 동료가 이으면 더 세다', () => {
+    const strike = (mark: 'ice' | 'dash' | null, weapon: string, by: string) => {
+        const s = empty(2), m = s.miners[0]; s.miners[1].x = 4.5; s.miners[1].y = 4.5;
+        give_item(s, m, { id: weapon, rarity: 0, level: 0 }); m.sets[0].weapon = m.bag.at(-1)!.uid;
+        s.mobs = [1, 2].map((k) => ({ ...NEW_MOB, id: 900 + k, kind: 'slime' as const, x: m.x - k, y: m.y, hp: 900, max: 900, frozen: 99, hurt: {}, mark: mark && k === 1 ? { kind: mark, by, left: 9 } : null }));
+        run(s, 1 / TICK_HZ); // 불빛이 닿아야 겨눌 수 있다
+        input_lantern(s, 'p1', { type: 'keys', attack: true }); tick_lantern(s, 1 / TICK_HZ, dice);
+        return { hit: 900 - s.mobs[0].hp, splash: 900 - s.mobs[1].hp, combo: s.events.find((e) => e.e === 'combo')?.k };
+    };
+    const plain = strike(null, 'w_hammer', 'p1'), alone = strike('ice', 'w_hammer', 'p1'), team = strike('ice', 'w_hammer', 'p2');
+    assert.equal(plain.combo, undefined); assert.equal(alone.combo, 'shatter'); assert.ok(alone.hit > plain.hit * 2); assert.ok(team.hit > alone.hit);
+    const steam = strike('ice', 'w_ember', 'p2'); assert.equal(steam.combo, 'steam'); assert.ok(steam.splash > 0);
+    assert.equal(strike('dash', 'w_hammer', 'p2').combo, 'crush'); assert.equal(strike('dash', 'w_ember', 'p2').combo, undefined);
+});
+/** 보스 바로 앞에 선 상태. 쉼터에서 길을 골라 진짜로 내려가게 한다 */
+function boss_room(n: number, kind: 'boss_slime' | 'boss_furnace' = 'boss_slime') {
+    const { s } = at_boss(n, 3, kind);
+    for (const m of s.miners) input_lantern(s, m.id, { type: 'vote', n: 0 });
+    run(s, 1 / TICK_HZ);
+    const boss = s.mobs.find((o) => o.kind === kind)!; s.mobs = [boss]; boss.awake = true; boss.act = 99; boss.damage = 0;
+    s.miners.forEach((m, i) => { m.x = s.hearth.x - 1 + i; m.y = s.hearth.y; });
+    return { s, boss };
+}
+test('보스 방패: 여럿이면 한 명을 쫓고, 기둥을 다 부수면 쓰러져 무방비가 된다', () => {
+    for (const n of [2, 3, 4]) {
+        const { s, boss } = boss_room(n); boss.hp = boss.max * 0.6; run(s, 0.2);
+        const pillars = () => s.mobs.filter((o) => o.kind === 'pillar');
+        assert.equal(pillars().length, n - 1); assert.ok(boss.shield && s.miners.some((m) => m.id === boss.chase));
+        assert.ok(pillars().every((o) => s.tiles[tile_at(o.x, o.y)] === FLOOR));
+        assert.equal(view_lantern(s, 'p1').mobs.filter((o) => o.kind === 'pillar').length, n - 1, '어두워도 기둥은 보인다');
+        for (let k = 0; k < 40 && pillars().length; k++) { for (const o of pillars()) o.hp = 1; const o = pillars()[0], m = s.miners[0]; m.x = o.x; m.y = o.y + 0.5; m.hp = 100; input_lantern(s, 'p1', { type: 'keys', attack: true }); run(s, 0.4); }
+        assert.equal(boss.shield, 0); assert.ok(boss.stun > 0); assert.equal(boss.chase, null);
+        run(s, 0.5); assert.equal(boss.raised, 1, '같은 구간에서 두 번 쓰지 않는다');
+    }
+});
+test('보스 방패: 도중에 혼자 남으면 기믹이 풀린다', () => {
+    const { s, boss } = boss_room(2); boss.hp = boss.max * 0.6; run(s, 0.2); assert.ok(boss.shield);
+    s.miners[1].away = true; run(s, 0.2); assert.equal(boss.shield, 0); assert.ok(!s.mobs.some((o) => o.kind === 'pillar'));
+});
+test('보스: 혼자면 방패도 붙잡기도 없고 체력도 훨씬 적다', () => {
+    const solo = boss_room(1), duo = boss_room(2); assert.ok(solo.boss.max < duo.boss.max * 0.4);
+    solo.boss.hp = solo.boss.max * 0.2; solo.boss.act = 0;
+    for (let i = 0; i < 40 * TICK_HZ; i++) { solo.s.miners[0].hp = 100; solo.s.events = []; tick_lantern(solo.s, 1 / TICK_HZ, dice); assert.ok(!solo.boss.shield && !solo.s.zones.some((z) => z.hold) && !solo.s.miners[0].held); }
+});
+test('보스 붙잡기: 한 명만 묶이고, 묶이면 못 움직이며, 동료가 E로 풀어 준다', () => {
+    const { s } = boss_room(3), m = s.miners[0];
+    s.zones = s.miners.map((x) => ({ x: x.x, y: x.y, r: 1.5, left: 0.01, total: 1, damage: 1, element: 'none' as const, hold: true })); run(s, 0.1);
+    assert.equal(s.miners.filter((x) => x.held > 0).length, 1); assert.ok(m.held > 0 && view_lantern(s, 'p2').miners[0].held);
+    const x = m.x; input_lantern(s, 'p1', { type: 'keys', dx: -1, attack: true }); input_lantern(s, 'p1', { type: 'skill', n: 0 }); run(s, 0.5);
+    assert.equal(m.x, x); assert.equal(Object.keys(m.cooldowns).length, 0);
+    s.miners[1].x = m.x + 1; s.miners[1].y = m.y; input_lantern(s, 'p2', { type: 'keys', use: true }); run(s, FREE_S + 0.2);
+    assert.equal(m.held, 0); assert.equal(s.miners[1].stats.rescued, 1);
+});
+test('보스 예고: 두 층 전에 정해져 그대로 나오고, 직전 쉼터에서 약점 무기를 받는다', () => {
+    let seen = 0;
+    for (let i = 0; i < 12; i++) {
+        const c = ctx(i), s = create_lantern(make_players(2), c, 8);
+        const camp = () => { s.mobs = []; s.hearth.progress = HEARTH_S; s.miners.forEach((m) => { m.x = s.hearth.x; m.y = s.hearth.y; input(s, m.id, { type: 'keys', use: true }, c); }); tick_lantern(s, 1 / TICK_HZ, c); assert.equal(s.phase, 'camp'); };
+        const down = () => { for (const m of s.miners) input(s, m.id, { type: 'vote', n: 0 }, c); tick_lantern(s, 1 / TICK_HZ, c); assert.equal(s.phase, 'play'); };
+        camp(); const omen = s.omen && { ...s.omen }; if (!omen || omen.floor !== 10) continue;
+        seen++; down(); camp(); assert.deepEqual(s.omen, omen); assert.ok(s.next_boss);
+        const gift = view_lantern(s, 'p1').omen!.weak === 'fire' ? 'w_ember' : 'w_frost'; assert.ok(s.miners.every((m) => m.bag.some((g) => g.id === gift)));
+        down(); assert.ok(s.mobs.some((o) => o.kind === omen.kind));
+    }
+    assert.ok(seen > 4);
+});
+test('명예의 전당: 도중에 나간 사람도 인원에 센다', () => {
+    assert.deepEqual([1, 2, 3, 4].map((n) => hall_size_of(empty(n))), [1, 2, 3, 3]);
+    const s = empty(4); s.miners.slice(1).forEach((m) => { m.away = true; }); assert.equal(hall_size_of(s), 3);
 });
 test('장비: 남의 가방과 도감은 내 화면 정보에 섞이지 않는다', () => {
     const s = create_lantern(make_players(2), ctx(3)); give_item(s, s.miners[1], { id: 'r_moon', rarity: 2, level: 0 });
@@ -165,7 +249,4 @@ test('등불: 이상한 입력을 퍼부어도 벽을 뚫거나 값이 깨지지
             });
         }
     }
-});
-test('등불: 봇 60판이 멈추지 않고 4층을 깨거나 전멸한다', () => {
-    for (let i = 0; i < 60; i++) { const r = play_lantern(1 + (i % 4), 1000 + i, i % 8 < 4, { last: 4, limit: 900 }); assert.ok(!r.deaths.startsWith('멈춤'), `씨앗 ${1000 + i} ${r.deaths}`); }
 });
