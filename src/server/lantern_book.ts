@@ -24,10 +24,16 @@ export class lantern_book extends DurableObject<env_vars> {
         const row = sql.exec<{ bank: number; best: number }>('SELECT bank, best FROM page WHERE who = ?', who).toArray()[0];
         return { found: sql.exec<{ item: string }>('SELECT item FROM memory WHERE who = ?', who).toArray().map((r) => r.item), bank: row?.bank ?? 0, best: row?.best ?? 0 };
     }
+    /** 남은 광석을 꺼내면서 비운다. 읽기와 비우기를 나누면 두 방에서 같은 광석을 꺼낼 수 있다 */
+    async take(who: string): Promise<number> {
+        const sql = this.ctx.storage.sql, bank = sql.exec<{ bank: number }>('SELECT bank FROM page WHERE who = ?', who).toArray()[0]?.bank ?? 0;
+        if (bank) sql.exec('UPDATE page SET bank = 0 WHERE who = ?', who);
+        return bank;
+    }
     async learn(who: string, item: string) { this.ctx.storage.sql.exec('INSERT OR IGNORE INTO memory (who, item) VALUES (?, ?)', who, item); }
     /** 층을 깰 때마다 최고 기록을, 전멸했을 때 넘겨줄 광석을 적는다 */
-    async settle(who: string, best: number, bank: number | null) {
-        this.ctx.storage.sql.exec('INSERT INTO page (who, bank, best) VALUES (?, ?, ?) ON CONFLICT (who) DO UPDATE SET best = max(best, excluded.best), bank = CASE WHEN ? THEN excluded.bank ELSE bank END', who, bank ?? 0, best, bank === null ? 0 : 1);
+    async settle(who: string, best: number, bank: number) {
+        this.ctx.storage.sql.exec('INSERT INTO page (who, bank, best) VALUES (?, ?, ?) ON CONFLICT (who) DO UPDATE SET best = max(best, excluded.best), bank = bank + excluded.bank', who, bank, best);
     }
     /** 층을 깰 때마다 같은 판의 줄을 고쳐 쓴다. 전멸하지 않고 그만둔 판도 마지막으로 깬 층이 남는다 */
     async record(id: string, size: hall_size, floor: number, seconds: number, names: string[]): Promise<number> {

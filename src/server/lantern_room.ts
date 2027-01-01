@@ -3,14 +3,14 @@ import type { env_vars } from './index.ts';
 import type { page } from './lantern_book.ts';
 import type { game_ctx } from '../shared/types.ts';
 import { NAME_MAX } from '../shared/protocol.ts';
-import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_size_of, input_lantern, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
+import { LANTERN_SEATS, TICK_HZ, add_miner, bank_of, create_lantern, hall_names_of, hall_size_of, input_lantern, leave_miner, return_miner, tick_lantern, view_cooldowns, view_gear, view_lantern, type hall_rank, type lantern_state } from '../shared/lantern.ts';
 
 interface person { id: string; token: string; who: string; name: string; color: number; page: page }
 interface room_data { code: string; host: string; people: person[]; seq: number; state: lantern_state | null; expire_at: number;
     /** 명예의 전당에서 이 판을 가리키는 번호와 지금 순위 */
     run?: string; rank?: hall_rank | null }
 /** 진행 중인 상태의 모양이 바뀌면 올린다. 옛 모양으로 저장된 판은 이어 하지 않고 버린다 */
-const STATE_VERSION = 3;
+const STATE_VERSION = 4;
 interface tag { id: string; hits: number; since: number }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
@@ -32,6 +32,7 @@ export class lantern_room extends DurableObject<env_vars> {
     sent = new Map<WebSocket, number>();
     timer: ReturnType<typeof setInterval> | null = null;
     saved_at = 0;
+    starting = false;
 
     constructor(ctx: DurableObjectState, env: env_vars) {
         super(ctx, env);
@@ -104,14 +105,21 @@ export class lantern_room extends DurableObject<env_vars> {
     }
 
     async start(floor: number) {
+        // 기록책을 읽는 사이에 시작을 또 누르면 광석을 꺼낸 판이 덮어써진다
+        if (this.starting) return;
+        this.starting = true;
+        try { await this.begin(floor); } finally { this.starting = false; }
+    }
+
+    async begin(floor: number) {
         const d = this.data!;
+        const banks = new Map(await Promise.all(d.people.filter((p) => this.online().has(p.id)).map(async (p) => [p.id, await this.book().take(p.who)] as const)));
         const on = this.online();
         d.people = d.people.filter((p) => on.has(p.id));
         // 깊은 층부터 시작하는 것은 개발할 때만 된다. 공개 서버에는 DEV 가 없다
         const first = this.env.DEV === '1' && floor > 1 && floor < 100 ? Math.floor(floor) : 1;
-        d.state = create_lantern(d.people.map(({ id, name, color, page }) => ({ id, name, color, bot: false, found: page.found, bank: page.bank })), this.game_ctx(), first);
+        d.state = create_lantern(d.people.map(({ id, name, color, page }) => ({ id, name, color, bot: false, found: page.found, bank: banks.get(id) ?? 0 })), this.game_ctx(), first);
         d.run = crypto.randomUUID(); d.rank = null;
-        for (const p of d.people) { p.page.bank = 0; this.ctx.waitUntil(this.book().settle(p.who, 0, 0)); }
         this.keep_learned();
         this.send_room();
         this.run();
@@ -128,7 +136,6 @@ export class lantern_room extends DurableObject<env_vars> {
     tick() {
         const s = this.data?.state;
         if (!s) return this.stop();
-        s.events = []; s.changed = [];
         const { phase, floor } = s;
         // 시험용 배속에서는 한 걸음을 크게 하지 않고 여러 번 걷는다. 크게 걸으면 벽을 뚫는다
         for (let i = Math.max(1, Math.round(1 / this.scale())); i > 0 && s.phase === phase && s.floor === floor; i--) tick_lantern(s, 1 / TICK_HZ, this.game_ctx());
@@ -142,9 +149,13 @@ export class lantern_room extends DurableObject<env_vars> {
         else {
             const tiles = s.changed.map((i) => [i, s.known[i]]);
             this.each((ws, you) => { this.send(ws, { t: 'tick', view: view_lantern(s, you), tiles, cooldowns: view_cooldowns(s, you) }); this.send_gear(ws, you); });
+            this.sent_all();
         }
         if (s.phase === 'dead') this.stop();
     }
+
+    /** 키 입력은 틱과 틱 사이에 온다. 틱을 시작할 때 비우면 그때 생긴 효과가 아무에게도 안 간다 */
+    sent_all() { const s = this.data?.state; if (s) { s.events = []; s.changed = []; } }
 
     keep_learned() {
         const d = this.data!;
@@ -165,8 +176,7 @@ export class lantern_room extends DurableObject<env_vars> {
             const m = s.miners.find((x) => x.id === p.id);
             if (!m) continue;
             p.page.best = Math.max(p.page.best, cleared);
-            if (s.phase === 'dead') p.page.bank = bank_of(m);
-            this.ctx.waitUntil(this.book().settle(p.who, cleared, s.phase === 'dead' ? p.page.bank : null));
+            this.ctx.waitUntil(this.book().settle(p.who, cleared, s.phase === 'dead' ? bank_of(m) : 0));
         }
     }
 
@@ -175,7 +185,7 @@ export class lantern_room extends DurableObject<env_vars> {
         // 개발용으로 깊은 층부터 시작한 판은 기록이 아니다
         if (!run || s.first > 1) return;
         const size = hall_size_of(s), floor = s.floor;
-        const rank = await this.book().record(run, size, floor, Math.round(s.total), s.miners.map((m) => m.name));
+        const rank = await this.book().record(run, size, floor, Math.round(s.total), hall_names_of(s));
         // 답을 기다리는 사이에 새 판을 시작했을 수 있다
         if (this.data?.run !== run) return;
         d.rank = { size, rank, floor };
@@ -198,8 +208,12 @@ export class lantern_room extends DurableObject<env_vars> {
         if (!/^[\w-]{16,64}$/.test(token) || !name) return;
         const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
         const who = [...new Uint8Array(hash)].map((n) => n.toString(16).padStart(2, '0')).join('');
+        // 한 연결은 한 사람이다. 토큰만 바꿔 들어와 유령 동료를 늘리지 못하게 한다
+        if (tag.id && d.people.find((p) => p.id === tag.id)?.token !== token) return;
         // 책에서 읽는 동안 같은 사람이 두 번 들어올 수 있어, 자리 확인은 반드시 다 읽은 뒤에 한다
         const page = await this.book().read(who);
+        const bank = this.going() && !d.people.some((p) => p.token === token) ? await this.book().take(who) : 0;
+        if ((ws.deserializeAttachment() as tag | null)?.id && !tag.id) return;
         const on = this.online(ws);
         const playing = this.going();
         let me = d.people.find((p) => p.token === token);
@@ -208,7 +222,7 @@ export class lantern_room extends DurableObject<env_vars> {
             if (d.people.length >= LANTERN_SEATS) { this.send(ws, { t: 'full' }); ws.close(4003, 'full'); return; }
             me = { id: `p${d.seq++}`, token, who, name, color: this.free_color(), page };
             d.people.push(me);
-            if (playing) { add_miner(d.state!, { id: me.id, name, color: me.color, bot: false, found: page.found }); this.keep_learned(); }
+            if (playing) { add_miner(d.state!, { id: me.id, name, color: me.color, bot: false, found: page.found, bank }); this.keep_learned(); }
         } else if (!playing) me.page = page;
         ws.serializeAttachment({ ...tag, id: me.id });
         if (!d.host || !on.has(d.host)) d.host = me.id;
@@ -235,8 +249,7 @@ export class lantern_room extends DurableObject<env_vars> {
     mark_away(except?: WebSocket) {
         const on = this.online(except);
         for (const m of this.data!.state?.miners ?? []) {
-            m.away = !on.has(m.id);
-            if (m.away) { m.dx = m.dy = 0; m.attack = m.use = false; }
+            if (on.has(m.id)) return_miner(m); else leave_miner(this.data!.state!, m);
         }
     }
 
@@ -254,6 +267,7 @@ export class lantern_room extends DurableObject<env_vars> {
         const on = this.online(except);
         const members = d.people.map(({ id, name, color, page }) => ({ id, name, color, online: on.has(id), best: page.best, found: page.found.length }));
         this.each((ws, you) => { this.send(ws, { t: 'room', code: d.code, you, host: d.host, members, known: s ? s.known.join('') : null, view: s ? view_lantern(s, you) : null, dev: this.env.DEV === '1', rank: d.rank ?? null }); this.sent.delete(ws); this.send_gear(ws, you); }, except);
+        this.sent_all();
     }
 
     async save() {

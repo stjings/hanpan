@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_size_of, input_lantern as input, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
+import { BEDROCK, BLEED_S, DIRT, FLOOR, FREE_S, GLOOM, HEARTH_S, MAP_H, MAP_W, ORE, REVIVE_S, TICK_HZ, UNKNOWN, WOOD, create_lantern, give_item, hall_names_of, hall_size_of, input_lantern as input, leave_miner, return_miner, max_hp, speed_of, tick_lantern, tile_at, view_gear, view_lantern, walk, type lantern_state } from '../src/shared/lantern.ts';
 import { ITEMS, TORCH_WOOD, memory_stats } from '../src/shared/lantern-items.ts';
 import { make_players, seeded } from './helpers.ts';
 import { at_boss } from './lantern_bot.ts';
@@ -89,7 +89,7 @@ test('장비: 세트를 바꾸면 스킬과 능력치가 바뀌고, 쿨타임은
     for (const id of ['w_sword', 'b_feather']) give_item(s, m, { id, rarity: 0, level: 0 });
     const uid = (id: string) => m.bag.find((g) => g.id === id)!.uid, slow = speed_of(s, m);
     input_lantern(s, 'p1', { type: 'skill', n: 0 }); assert.ok(m.cooldowns[uid('w_pick')] > 0);
-    input_lantern(s, 'p1', { type: 'set', n: 1 }); input_lantern(s, 'p1', { type: 'equip', uid: uid('w_sword') });
+    input_lantern(s, 'p1', { type: 'set', n: 1 }); run(s, 1.6); input_lantern(s, 'p1', { type: 'equip', uid: uid('w_sword') });
     assert.equal(m.set, 1); assert.ok(speed_of(s, m) > slow);
     input_lantern(s, 'p1', { type: 'set', n: 0 }); assert.equal(m.set, 1, '연달아 바꾸지는 못한다');
     input_lantern(s, 'p1', { type: 'skill', n: 0 }); assert.ok(m.cooldowns[uid('w_sword')] > 0);
@@ -191,10 +191,10 @@ test('보스 방패: 여럿이면 한 명을 쫓고, 기둥을 다 부수면 쓰
 });
 test('보스 방패: 도중에 혼자 남으면 기믹이 풀린다', () => {
     const { s, boss } = boss_room(2); boss.hp = boss.max * 0.6; run(s, 0.2); assert.ok(boss.shield);
-    s.miners[1].away = true; run(s, 0.2); assert.equal(boss.shield, 0); assert.ok(!s.mobs.some((o) => o.kind === 'pillar'));
+    s.miners[1].away = true; run(s, 0.2); assert.equal(boss.shield, 0); assert.equal(boss.stun, 0, '창을 닫아 기절을 얻지는 못한다'); assert.ok(!s.mobs.some((o) => o.kind === 'pillar'));
 });
 test('보스: 혼자면 방패도 붙잡기도 없고 체력도 훨씬 적다', () => {
-    const solo = boss_room(1), duo = boss_room(2); assert.ok(solo.boss.max < duo.boss.max * 0.4);
+    const solo = boss_room(1), duo = boss_room(2); assert.ok(solo.boss.max < duo.boss.max * 0.5);
     solo.boss.hp = solo.boss.max * 0.2; solo.boss.act = 0;
     for (let i = 0; i < 40 * TICK_HZ; i++) { solo.s.miners[0].hp = 100; solo.s.events = []; tick_lantern(solo.s, 1 / TICK_HZ, dice); assert.ok(!solo.boss.shield && !solo.s.zones.some((z) => z.hold) && !solo.s.miners[0].held); }
 });
@@ -220,9 +220,38 @@ test('보스 예고: 두 층 전에 정해져 그대로 나오고, 직전 쉼터
     }
     assert.ok(seen > 4);
 });
-test('명예의 전당: 도중에 나간 사람도 인원에 센다', () => {
+test('명예의 전당: 도중에 나간 사람은 세고, 잠깐 들른 유령은 안 센다', () => {
     assert.deepEqual([1, 2, 3, 4].map((n) => hall_size_of(empty(n))), [1, 2, 3, 3]);
-    const s = empty(4); s.miners.slice(1).forEach((m) => { m.away = true; }); assert.equal(hall_size_of(s), 3);
+    const s = empty(4); run(s, 21); s.miners.slice(1).forEach((m) => { m.away = true; }); run(s, 1); assert.equal(hall_size_of(s), 3); assert.equal(hall_names_of(s).length, 4);
+    const ghost = empty(2); ghost.crowd = ghost.crowd_max = 1; ghost.miners[1].away = true; run(ghost, 1); assert.equal(hall_size_of(ghost), 1); assert.deepEqual(hall_names_of(ghost), ['P1']);
+});
+test('드나들기: 창을 닫았다 들어와도 보스가 약해지지 않고, 사람이 늘면 세진다', () => {
+    const { s: full } = at_boss(4, 3, 'boss_slime'); full.miners.forEach((m, i) => { m.played = 99; if (i) leave_miner(full, m); });
+    input_lantern(full, 'p1', { type: 'vote', n: 0 }); run(full, 1 / TICK_HZ);
+    const { boss } = boss_room(4), cheat = full.mobs.find((o) => o.kind === 'boss_slime')!; assert.equal(cheat.max, boss.max);
+    const solo = boss_room(1), duo = boss_room(2), { s } = solo; s.miners.push({ ...duo.s.miners[1] }); run(s, 0.1);
+    assert.ok(Math.abs(solo.boss.max - duo.boss.max) < 3);
+});
+test('드나들기: 창을 닫아도 3초는 몸이 남고, 돌아오면 그대로 이어진다', () => {
+    const s = empty(2), m = s.miners[1]; leave_miner(s, m); run(s, 1); assert.equal(m.away, false); return_miner(m); run(s, 5); assert.equal(m.away, false);
+    leave_miner(s, m); run(s, 3.2); assert.equal(m.away, true);
+});
+test('드나들기: 죽은 동료만 남아도 새로고침하는 사람을 기다려 준다', () => {
+    const s = empty(2); s.miners[0].status = 'dead'; s.miners[1].away = true; run(s, 5); assert.equal(s.phase, 'play');
+    return_miner(s.miners[1]); run(s, 1); assert.equal(s.phase, 'play');
+});
+test('장비: 가방이 차면 안 입은 가장 낮은 등급을 대신 바꾼다', () => {
+    const s = empty(1), m = s.miners[0]; while (m.bag.length < 18) give_item(s, m, { id: 'w_sword', rarity: 1, level: 0 });
+    give_item(s, m, { id: 'w_hammer', rarity: 3, level: 0 }); assert.equal(m.bag.length, 18); assert.ok(m.bag.some((g) => g.id === 'w_hammer'));
+    give_item(s, m, { id: 'w_bow', rarity: 0, level: 0 }); assert.ok(!m.bag.some((g) => g.id === 'w_bow'));
+});
+test('장비: 싸우는 중에 스킬 장비를 연달아 갈아 끼우지 못한다', () => {
+    const s = empty(1), m = s.miners[0]; for (const id of ['w_sword', 'w_hammer']) give_item(s, m, { id, rarity: 0, level: 0 });
+    const [a, b] = m.bag.slice(-2); assert.equal(input_lantern(s, 'p1', { type: 'equip', uid: a.uid }), null); assert.match(input_lantern(s, 'p1', { type: 'equip', uid: b.uid })!, /기다려/); assert.equal(m.sets[0].weapon, a.uid);
+});
+test('쉼터: 절반이 고르면 60초 뒤 출발하고, 이상한 표는 무시한다', () => {
+    const { s } = at_boss(2, 3, 'boss_slime'); input_lantern(s, 'p1', { type: 'vote', n: 'length' }); assert.equal(s.miners[0].vote, null);
+    run(s, 70); assert.equal(s.phase, 'camp'); input_lantern(s, 'p1', { type: 'vote', n: 0 }); run(s, 58); assert.equal(s.phase, 'camp'); run(s, 3); assert.equal(s.phase, 'play');
 });
 test('장비: 남의 가방과 도감은 내 화면 정보에 섞이지 않는다', () => {
     const s = create_lantern(make_players(2), ctx(3)); give_item(s, s.miners[1], { id: 'r_moon', rarity: 2, level: 0 });

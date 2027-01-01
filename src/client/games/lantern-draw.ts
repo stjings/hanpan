@@ -20,7 +20,7 @@ const ELEMENTS: Record<string, string> = { none: '#FFF8E7', fire: '#FF8A2A', ice
 const GAINS: Record<string, [string, string]> = { ore: ['m_ore', '#FFD34D'], wood: ['m_wood', '#E0A868'], gel: ['m_gel', '#8BE08A'], crystal: ['m_crystal', '#D9A6FF'] };
 
 interface body { x: number; y: number }
-interface floating { x: number; y: number; text: string; color: string; age: number; icon?: string }
+interface floating { x: number; y: number; text: string; color: string; age: number; icon?: string; sum?: number }
 interface effect { x: number; y: number; x2: number; y2: number; r: number; color: string; age: number; life: number; line: boolean }
 
 const images = new Map<string, HTMLImageElement>();
@@ -49,6 +49,8 @@ export class lantern_scene {
     bodies = new Map<string, body>();
     floats: floating[] = [];
     effects: effect[] = [];
+    /** 가방을 열면 그만큼 가려지므로 내 자리를 보이는 쪽 가운데로 옮긴다(화면 픽셀) */
+    shift = 0;
     speed = PLAYER_SPEED;
     look = LOOKS.cave;
     canvas: HTMLCanvasElement;
@@ -79,7 +81,13 @@ export class lantern_scene {
         const line = (color: string) => this.effects.push({ x: e.x, y: e.y, x2: e.x2!, y2: e.y2!, r: 0, color, age: 0, life: 0.12, line: true });
         const mine = e.id === this.you;
         switch (e.e) {
-            case 'hit': pop(e.k === 'weak' ? `${e.n}!` : String(e.n), e.k === 'weak' ? '#FFD34D' : e.k === 'shield' ? '#8E8799' : '#FFF8E7'); break;
+            case 'hit': {
+                // 여럿이 때리면 숫자가 쌓여 정작 볼 것을 가린다. 거의 동시에 난 것은 하나로 더한다
+                const same = this.floats.find((f) => f.sum && f.age < 0.25 && Math.hypot(f.x - e.x, f.y - e.y) < 1);
+                if (same) { same.sum! += e.n!; same.text = e.k === 'weak' ? `${same.sum}!` : String(same.sum); if (e.k === 'weak') same.color = '#FFD34D'; break; }
+                pop(e.k === 'weak' ? `${e.n}!` : String(e.n), e.k === 'weak' ? '#FFD34D' : e.k === 'shield' ? '#8E8799' : '#FFF8E7');
+                this.floats.at(-1)!.sum = e.n; break;
+            }
             case 'combo': pop(`${COMBOS[e.k as combo].name}!${e.n ? ' 협공' : ''}`, '#FFD34D'); ring(2.4, e.k === 'crush' ? '#FFB03A' : '#9BE4FF', 0.45); this.shake = 0.25; break;
             case 'gloom': ring(1.2, GLINT, 0.5); break;
             case 'fade': ring(0.7, '#8E8799', 0.4); break;
@@ -139,7 +147,7 @@ export class lantern_scene {
         const focus = this.me ?? v.camp;
         this.shake = Math.max(0, this.shake - dt);
         const jolt = this.shake ? Math.sin(now * 90) * 2 : 0;
-        const cx = Math.round(focus.x * T - w / 2 + jolt), cy = Math.round(focus.y * T - h / 2);
+        const cx = Math.round(focus.x * T - w / 2 + this.shift / scale + jolt), cy = Math.round(focus.y * T - h / 2);
         const px = (p: body) => ({ x: Math.round(p.x * T - cx), y: Math.round(p.y * T - cy) });
 
         for (let y = Math.max(0, Math.floor(cy / T)); y <= Math.min(MAP_H - 1, (cy + h) / T); y++)
@@ -157,6 +165,8 @@ export class lantern_scene {
             // 맞으면 아픈 것과 붙잡히는 것은 피해야 할 절박함이 달라 색을 나눈다
             g.fillStyle = z.hold ? 'rgba(150,70,255,.28)' : 'rgba(255,50,30,.22)'; g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.fill();
             g.fillStyle = z.hold ? 'rgba(196,139,255,.5)' : 'rgba(255,90,40,.4)'; g.beginPath(); g.arc(p.x, p.y, r * z.rate, 0, 7); g.fill();
+            // 색을 못 가려도 알 수 있게 모양도 다르게 한다
+            if (z.hold) { g.strokeStyle = '#F0D9FF'; g.lineWidth = 2; g.setLineDash([5, 4]); g.beginPath(); g.arc(p.x, p.y, r, 0, 7); g.stroke(); g.setLineDash([]); }
         }
         // 아래쪽에 있는 것이 앞에 보이도록 세로 위치 순으로 그린다
         const things: { y: number; run: () => void }[] = [];
@@ -190,7 +200,7 @@ export class lantern_scene {
         things.sort((a, b) => a.y - b.y).forEach((t) => t.run());
 
         if (v.phase !== 'camp') this.darken(g, w, h, cx, cy, now);
-        this.signs(g, v, px, now);
+        this.signs(g, v, px, now, w, h, scale);
         for (const b of v.shots) { const p = px(b); g.fillStyle = '#1B1410'; g.fillRect(p.x - 3, p.y - 7, 6, 6); g.fillStyle = b.mine ? '#FFF8E7' : ELEMENTS[b.element]; g.fillRect(p.x - 2, p.y - 6, 4, 4); g.fillStyle = ELEMENTS[b.element]; g.fillRect(p.x - 1, p.y - 5, 2, 2); }
         for (const e of this.effects) {
             e.age += dt;
@@ -219,7 +229,8 @@ export class lantern_scene {
     }
 
     /** 어둠에 묻히면 안 되는 것들. 반짝임은 안 보이는 벽 속에서도 보여야 유혹이 된다 */
-    signs(g: CanvasRenderingContext2D, v: lantern_view, px: (p: body) => body, now: number) {
+    signs(g: CanvasRenderingContext2D, v: lantern_view, px: (p: body) => body, now: number, w: number, h: number, scale: number) {
+        g.font = '8px Galmuri7'; g.textAlign = 'center';
         for (const i of v.glints) {
             const beat = Math.sin(now * 3 + i * 1.7), p = px({ x: (i % MAP_W) + 0.5, y: Math.floor(i / MAP_W) + 0.5 });
             if (beat < -0.3) continue;
@@ -244,8 +255,16 @@ export class lantern_scene {
         const bait = v.boss?.chase && v.miners.find((m) => m.id === v.boss!.chase);
         if (at && bait) { const p = px(this.bodies.get(bait.id) ?? bait); this.dashes(g, { x: at.x, y: at.y - 8 }, p, '#FF5A3A', now); this.label(g, '쫓기는 중', p.x, p.y + 25, '#FF8A76'); }
         for (const m of v.miners) {
-            if (!m.held || m.away) continue;
-            const p = px(this.bodies.get(m.id) ?? m);
+            if (m.away || m.status === 'dead' || (!m.held && m.status === 'ok')) continue;
+            const p = px(this.bodies.get(m.id) ?? m), right = w - Math.max(0, this.shift * 2 / scale);
+            if (m.id !== this.you && (p.x < 8 || p.y < 8 || p.x > right - 8 || p.y > h - 8)) {
+                // 화면 밖이면 어느 쪽인지라도 알아야 늦기 전에 간다
+                const x = Math.min(right - 40, Math.max(40, p.x)), y = Math.min(h - 60, Math.max(44, p.y)), a = Math.atan2(p.y - y, p.x - x);
+                g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#1B1410'; g.fillRect(4, -5, 10, 10); g.fillStyle = '#FF6A55'; for (let k = 0; k < 4; k++) g.fillRect(5 + k * 2, k - 4, 2, 8 - k * 2); g.restore();
+                this.label(g, `${m.name} ${m.held ? '붙잡힘' : `${m.bleed}초`}`, x, y - 9, '#FF8A76');
+                continue;
+            }
+            if (m.status === 'down') { if (m.id !== this.you) this.label(g, `E 구조 · ${m.bleed}초`, p.x, p.y + 25, '#FF8A76'); continue; }
             for (let k = -6; k <= 6; k += 4) { g.fillStyle = '#1B1410'; g.fillRect(p.x + k - 1, p.y - 13, 3, 21); g.fillStyle = BIND; g.fillRect(p.x + k, p.y - 12, 1, 19); }
             this.gauge(g, p.x, p.y - 20, m.free / FREE_S, '#9BE8A6');
             if (m.id !== this.you) this.label(g, 'E 풀어 주기', p.x, p.y + 25, BIND);
@@ -377,7 +396,7 @@ export function draw_minimap(c: HTMLCanvasElement, known: number[], v: lantern_v
     });
     const dot = (p: body, color: string, r = 1) => { g.fillStyle = color; g.fillRect(Math.floor(p.x) - (r - 1), Math.floor(p.y) - (r - 1), r * 2 - 1, r * 2 - 1); };
     for (const p of [v.camp, ...v.torches]) dot(p, '#F08A24');
-    for (const c of v.chests) if (!c.open) dot(c, '#5FD873', 2);
+    for (const c of v.chests) if (!c.open) { dot(c, '#FFD34D', 2); dot(c, '#1B1410'); }
     if (v.hearth) dot(v.hearth, '#FFF8E7', 2);
     for (const o of v.mobs) if (o.kind === 'pillar') dot(o, BIND, 2);
     for (const m of v.miners) if (!m.away && m.status !== 'dead') dot(m, m.id === you ? '#FFF8E7' : COLORS[m.color][0], m.id === you ? 1 : 2);

@@ -8,7 +8,7 @@ async function until(what: string, ok: () => unknown, ms = 10000) { const end = 
 const open_room = async () => ((await (await fetch(`${BASE}/api/lantern`, { method: 'POST' })).json()) as any).code as string;
 
 class guest {
-    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; rank: any = null; gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
+    room: any = null; view: any = null; known: number[] = []; ticks: number[] = []; bytes = 0; refused = ''; rank: any = null; heard = new Set<string>(); gear: any = null; gears = 0; cooldowns = [0, 0, 0]; floors = 0; ws!: WebSocket; plan: any = {}; last = ''; auto = false;
     name: string; code: string; token: string;
     constructor(name: string, code: string, token: string = crypto.randomUUID()) { this.name = name; this.code = code; this.token = token; }
     async join() {
@@ -19,7 +19,7 @@ class guest {
             else if (m.t === 'rank') this.rank = m.rank;
             else if (m.t === 'error') return;
             else if (m.t === 'room') { this.room = m; this.view = m.view; if (m.known) this.known = [...m.known].map(Number); }
-            else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known[i] = t; this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
+            else if (m.t === 'tick') { this.view = m.view; this.cooldowns = m.cooldowns; for (const [i, t] of m.tiles) this.known[i] = t; for (const x of m.view.events) this.heard.add(x.e); this.ticks.push(Date.now()); this.bytes += e.data.length; if (this.auto) this.move(); }
             else this.refused = m.t;
         };
         await new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = no; });
@@ -69,6 +69,9 @@ async function edges() {
     for (const junk of ['{', 'null', '[]', '{"t":"act"}', '{"t":"act","a":{"type":"keys","dx":"x"}}', 'x'.repeat(5000)]) a.send(junk);
     assert.ok(!JSON.stringify([b.room, b.view]).includes(a.token), '남의 토큰이 새지 않는다');
     assert.ok(b.known.filter((t) => t === UNKNOWN).length > 900 && !b.view.hearth, '안 가 본 곳은 비어 있다');
+    a.send({ t: 'act', a: { type: 'torch' } }); a.send({ t: 'act', a: { type: 'skill', n: 0 } });
+    await until('누른 순간의 효과가 모두에게 간다', () => [a, b].every((g) => g.heard.has('torch') && g.heard.has('skill')));
+    const members = b.room.members.length; b.send({ t: 'join', token: crypto.randomUUID(), name: '유령' }); await sleep(300); assert.equal(a.room.members.length, members, '한 연결로 두 사람이 되지 못한다');
     const x = a.me.x; a.send({ t: 'act', a: { type: 'keys', dx: a.me.x > a.view.camp.x ? -1 : 1, dy: 0 } });
     await until('이동', () => Math.abs(b.view.miners[0].x - x) > 0.5);
     const you = b.room.you; b.ws.close(); await until('자리 비움', () => a.view.miners.find((m: any) => m.id === you)?.away);

@@ -17,12 +17,17 @@ const ATTACK = ['Space', 'KeyJ'], USE = ['KeyE', 'KeyK'], TORCH = ['KeyQ', 'KeyL
 const POTION = 'KeyR', SETS = ['KeyZ', 'KeyX', 'KeyC'], SKILLS = ['Digit1', 'Digit2', 'Digit3'], BAG = ['KeyI', 'Tab'];
 const DRAIN_STEP = 6;
 const LOW_HP = 0.3;
+/** style.css 의 .lantern_bag 폭과 같아야 한다 */
+const BAG_WIDTH = 400;
 const TOAST_MS = 4200;
 const HINT_MS = 9000;
 const LAST_MINE = 'hanpan_mine';
 /** 글로 미리 다 읽히지 않고, 처음 마주쳤을 때 한 번만 알려 준다 */
 const HINTS = {
-    glint: '어둠 속에서 무언가 반짝인다. 횃불 없이 등불만 들고 캐면 값진 광석이 나온다',
+    start: 'WASD로 움직이고, 스페이스로 벽을 캐고 싸운다',
+    dark: '불빛을 벗어나면 HP가 준다. Q로 횃불을 놓거나 동료에게 붙어라',
+    hurt: 'HP가 낮다. R로 물약을 마시거나 횃불 곁에서 쉬어라',
+    glint: '어둠 속 반짝임은 횃불 없이 캐야 값지다. 대신 그 소리에 몬스터가 깬다',
     fade: '횃불 빛이 닿아 어둠광석이 평범한 광석으로 바랬다',
     combo: '연계 성공! 얼리기 다음 망치나 불, 돌진 다음 내리치기가 이어진다',
 };
@@ -96,6 +101,7 @@ export function lantern_page({ code }: { code: string }) {
         const feel = (v: lantern_view) => {
             const me = v.miners.find((m) => m.id === you);
             if (!me || me.status !== 'ok') { hp = 0; drained = 0; return; }
+            if (v.phase === 'play') { teach('start'); if (!me.safe) teach('dark'); if (me.hp < me.max * 0.5) teach('hurt'); }
             const struck = v.events.some((e) => e.e === 'hurt' && e.id === you);
             if (me.hp < hp && !struck) { drained += hp - me.hp; if (drained >= DRAIN_STEP) { sfx('drain'); stage.react({ e: 'hurt', x: me.x, y: me.y, n: Math.round(drained) }); drained = 0; } }
             hp = me.hp;
@@ -127,6 +133,9 @@ export function lantern_page({ code }: { code: string }) {
         const ping = setInterval(() => { if (ws.current?.readyState === WebSocket.OPEN) ws.current.send('ping'); }, PING_MS);
         return () => { closed = true; clearTimeout(retry); clearInterval(ping); ws.current?.close(); stage.close(); };
     }, [name, code]);
+
+    const covered = !!open && view?.phase !== 'dead';
+    useEffect(() => { if (scene.current) scene.current.shift = covered ? Math.min(BAG_WIDTH, innerWidth) / 2 : 0; }, [covered, link]);
 
     const act = (a: unknown) => send({ t: 'act', a });
     const phase = view?.phase;
@@ -182,12 +191,12 @@ export function lantern_page({ code }: { code: string }) {
     );
     if (link === 'gone' || link === 'full') return <div class="gate lantern_gate"><Sprite id="ghost" size={96} /><h1>{link === 'gone' ? '없는 광산이에요' : '자리가 꽉 찼어요'}</h1><a class="btn big" href="/lantern">새 광산 열기</a></div>;
 
-    return <div class="lantern">
+    return <div class={`lantern${covered ? ' is_bag' : ''}`}>
         <canvas ref={canvas} class="lantern_view" aria-label="광산 화면" />
         {in_dark && <div class="lantern_dread" />}
         {low && <div class="lantern_dread is_near" />}
         {room && view && me && gear && phase !== 'dead' && <Hud room={room} view={view} me={me} gear={gear} cooldowns={cooldowns} scene={scene.current} open={set_open} act={act} />}
-        <ul class="lantern_toasts">{toasts.map((x) => <li key={x.key} style={{ color: x.color }}>{x.icon && <Icon id={x.icon} size={28} />}{x.text}</li>)}</ul>
+        <ul class="lantern_toasts">{toasts.map((x) => <li key={x.key} style={{ color: x.color }}>{x.icon && <Icon id={x.icon} size={32} />}{x.text}</li>)}</ul>
         <div class="lantern_sound"><Sound /><Music /></div>
         {!room && <p class="lantern_note">광산 {code}에 들어가는 중…</p>}
         {room && link === 'off' && <p class="lantern_note" role="status">다시 연결하는 중…</p>}
@@ -225,13 +234,13 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
         {play && <div class="lantern_goal"><b>{view.floor}층 · {theme.name}</b>
             {view.boss ? <><span>{view.boss.name}</span><span class={`lantern_boss${view.boss.shield ? ' is_shield' : ''}`}><i style={{ width: `${view.boss.hp / view.boss.max * 100}%` }} /></span></>
                 : <span>{view.guarded ? `보스가 화로를 지킨다 · ${view.hint}` : view.hearth ? '화로를 켜라. 몬스터가 몰려온다' : `화로를 찾아라 · ${view.hint}에서 온기`}</span>}
-            {order && <strong class={order.hot ? 'is_hot' : ''}>{order.text}</strong>}
             {view.theme !== 'cave' && !view.boss && <small>{theme.rule} ({theme.advice})</small>}</div>}
         <canvas ref={map} class="lantern_map" width={MAP_W} height={MAP_H} aria-label="미니맵" />
         {tip && <p class="lantern_tip">{tip}</p>}
         <ul class="lantern_mats">{([['m_ore', '광석', gear.ore], ['m_wood', '나무', gear.wood], ['m_gel', '점액', gear.gel], ['m_crystal', '수정', gear.crystal]] as [string, string, number][]).map(([id, name, n]) => <li key={id} title={name}><Icon id={id} size={32} /><span>{name}</span><b key={n}>{n}</b></li>)}</ul>
         <div class="lantern_core">
-            <strong class={me.safe ? '' : 'is_hot'}>{light}</strong>
+            {order && <p class={`lantern_order${order.hot ? ' is_hot' : ''}`}>{order.text}</p>}
+            {!(order && me.status === 'down') && <strong class={me.safe ? '' : 'is_hot'}>{light}</strong>}
             <div class={`lantern_hp${rate < LOW_HP ? ' is_low' : rate < 0.6 ? ' is_mid' : ''}`} role="meter" aria-label="HP" aria-valuenow={me.hp} aria-valuemax={me.max}>
                 <em style={{ width: `${rate * 100}%` }} /><i style={{ width: `${rate * 100}%` }} />{me.shield > 0 && <u style={{ width: `${Math.min(100, me.shield / me.max * 100)}%` }} />}
                 <b>HP {me.hp} / {me.max}{me.shield > 0 ? ` +${me.shield}` : ''}</b>
@@ -246,7 +255,7 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
         <div class="lantern_sets">
             {['Z', 'X', 'C'].map((k, n) => <button key={k} class={gear.set === n ? 'is_on' : ''} onClick={(e) => { act({ type: 'set', n }); e.currentTarget.blur(); }}><kbd>{k}</kbd>{(['weapon', 'hat', 'suit', 'shoes'] as const).map((s) => { const g = gear.bag.find((x) => x.uid === gear.sets[n][s]); return g ? <Icon key={s} id={g.id} size={24} /> : <span key={s} class="is_empty" />; })}</button>)}
             <button onClick={(e) => { open('bag'); e.currentTarget.blur(); }}><kbd>I</kbd> 가방 {gear.bag.length}</button>
-            <small>WASD 이동 · 스페이스 공격·채굴 · E 점화·구조·상자·풀어 주기</small>
+            <small>WASD 이동 · 스페이스 공격·채굴 · E 점화·구조·상자</small>
         </div>
     </>;
 }
@@ -255,6 +264,8 @@ function Hud({ room, view, me, gear, cooldowns, scene, open, act }: { room: mine
 function boss_order(view: lantern_view, me: lantern_view['miners'][number]): { text: string; hot: boolean } | null {
     const b = view.boss, bound = view.miners.find((m) => m.held && !m.away);
     if (!b) return null;
+    if (me.status === 'down') return { text: '쓰러졌다! 동료를 기다려라', hot: true };
+    if (me.status !== 'ok') return null;
     if (bound) return bound.id === me.id ? { text: '붙잡혔다! 동료가 풀어 줄 때까지 버텨라', hot: true } : { text: `${bound.name} 붙잡힘! 다가가 E로 풀어 줘라`, hot: true };
     if (b.shield) return b.chase === me.id ? { text: '보스가 나를 쫓는다! 달아나며 시간을 끌어라', hot: true } : { text: `보스는 지금 거의 무적이다. 수호 기둥을 부숴라 (남은 기둥 ${view.mobs.filter((o) => o.kind === 'pillar').length})`, hot: false };
     return b.stun ? { text: '보스가 쓰러졌다! 지금 총공격', hot: false } : null;
@@ -269,11 +280,11 @@ function Camp({ room, view, act, open }: { room: mine_room; view: lantern_view; 
             <b>{view.next_boss ? '다음 층에' : `${view.omen.floor}층에`} {view.omen.name}{view.next_boss ? '이 기다린다' : '의 울음이 들린다'}</b>
             <span>약점은 <b>{ELEMENT_NAMES[view.omen.weak]}</b>. {view.omen.tip}.</span>
             {view.next_boss && <small>약점을 찌르는 무기가 없던 사람은 하나씩 받았어요. 가방에서 꺼내 드세요.</small>}</div></div>}
-        <p>{!view.omen && '벽 너머로 세 갈래 기척이 느껴진다. '}가방에서 장비를 강화하고, 다음 길에 맞게 갈아입으세요.</p>
+        <p class="lantern_pick"><b>{mine === null ? '아래에서 갈 길을 눌러 고르세요' : '골랐어요. 다시 누르면 바꿀 수 있어요'}</b> <span>{view.miners.filter((m) => !m.away && m.vote !== null).length}/{view.miners.filter((m) => !m.away).length}명 선택{view.wait !== null && waiting.length > 0 && ` · ${view.wait}초 뒤 출발`}</span></p>
         <div class="lantern_exits">{view.exits.map((x, n) => { const t = THEMES[x.theme], p = PERKS[x.perk]; return <button key={n} class={`t_${x.theme}${mine === n ? ' is_on' : ''}`} onClick={() => act({ type: 'vote', n: mine === n ? null : n })}>
             <b>{t.name}</b><span>{t.clue}</span><span>{p.clue}</span><small>{t.rule}<br />{p.rule}<br />추천: {t.advice}</small>
             <em>{view.miners.filter((m) => m.vote === n).map((m) => <i key={m.id} style={{ background: COLORS[m.color][0] }}>{m.name}</i>)}</em></button>; })}</div>
-        <div class="row"><button class="btn" onClick={() => open('bag')}>가방 열고 강화하기 (I)</button>{mine !== null && waiting.length > 0 && <span>{waiting.map((m) => m.name).join(', ')} 기다리는 중</span>}</div>
+        <div class="row"><button class="btn line" onClick={() => open('bag')}>가방 열고 강화하기 (I)</button>{mine !== null && waiting.length > 0 && <span>{waiting.map((m) => m.name).join(', ')} 기다리는 중</span>}</div>
     </section>;
 }
 
@@ -291,6 +302,7 @@ function Panel({ room, view, gear, start }: { room: mine_room; view: lantern_vie
                 <tbody>{view.miners.map((m) => <tr key={m.id}><th>{m.name}</th><td>{m.stats.kills}</td><td>{m.stats.damage}</td><td>{m.stats.dug}</td><td>{m.stats.rescued}</td></tr>)}</tbody></table>
         </> : <>
             <h1>마지막 등불</h1>
+            <ul class="lantern_keys">{[['WASD', '이동'], ['스페이스', '공격·채굴'], ['E', '점화·구조·상자'], ['Q', '횃불'], ['R', '물약'], ['1 2 3', '스킬'], ['Z X C', '세트'], ['I', '가방']].map(([k, text]) => <li key={k}><kbd>{k}</kbd>{text}</li>)}</ul>
             <ul class="lantern_rules">
                 <li>불빛 밖에서는 HP가 줄어요. 둘이 붙으면 등불이 합쳐져 안전하고 더 세져요.</li>
                 <li>화로를 찾아 켜면 한 층을 깨요. 10층마다 보스가 기다려요.</li>
@@ -299,14 +311,14 @@ function Panel({ room, view, gear, start }: { room: mine_room; view: lantern_vie
                 <li>쓰러진 동료는 {BLEED_S}초 안에 구할 수 있어요. 혼자면 바로 끝이에요.</li>
             </ul>
         </>}
-        {view && <Hall size={room.rank?.size ?? Math.min(3, view.miners.length) as hall_size} rank={room.rank?.rank} />}
-        {me && <p class="lantern_record">내 최고 기록 <b>{me.best}층</b> · 도감 <b>{me.found}/{ITEMS.length}</b>{gear && gear.found.length > 0 && <> · 영구 보너스 <b>{Object.values(memory_stats(gear.found)).reduce((a, b) => a + b, 0)}</b></>}</p>}
-        <ul class="lantern_seats">{Array.from({ length: LANTERN_SEATS }, (_, i) => { const m = room.members[i]; return <li key={m?.id ?? i} class={m?.online ? '' : 'is_away'}>{m && <Sprite id="hero" color={m.color} size={48} />}<b>{m?.name ?? '빈자리'}</b></li>; })}</ul>
         <div class="row">
             {host ? <button class="btn big" onClick={() => start(1)}>{view ? '다시 내려가기' : '내려가기'}</button> : <p>방장이 시작하기를 기다리고 있어요.</p>}
             {host && room.dev && <button class="btn line" onClick={() => start(10)}>개발용: 10층 보스부터</button>}
             <button class="btn line" onClick={invite}>{copied ? '복사했어요!' : '초대 링크 복사'}</button>
         </div>
+        {view && <Hall size={room.rank?.size ?? Math.min(3, view.miners.length) as hall_size} rank={room.rank?.rank} />}
+        {me && <p class="lantern_record">내 최고 기록 <b>{me.best}층</b> · 도감 <b>{me.found}/{ITEMS.length}</b>{gear && gear.found.length > 0 && <> · 영구 보너스 <b>{Object.values(memory_stats(gear.found)).reduce((a, b) => a + b, 0)}</b></>}</p>}
+        <ul class="lantern_seats">{Array.from({ length: LANTERN_SEATS }, (_, i) => { const m = room.members[i]; return <li key={m?.id ?? i} class={m?.online ? '' : 'is_away'}>{m && <Sprite id="hero" color={m.color} size={48} />}<b>{m?.name ?? '빈자리'}</b></li>; })}</ul>
     </section>;
 }
 

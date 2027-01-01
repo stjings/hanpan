@@ -22,7 +22,7 @@ export function Bag({ gear, camp, color, act, close, codex }: { gear: gear_view;
         <div class="bag_sets">{['Z', 'X', 'C'].map((k, n) => <button key={k} class={gear.set === n ? 'is_on' : ''} onClick={() => act({ type: 'set', n })}>{k} 세트</button>)}
             {[0, 1, 2].filter((n) => n !== gear.set).map((n) => <button key={`c${n}`} class="is_copy" onClick={() => act({ type: 'copy', n })}>{'ZXC'[n]}로 복사</button>)}</div>
         <div class="bag_body">
-            <img class="sprite" src={draw_hero(worn.filter((g): g is gear => !!g).map((g) => g.id), color)} width={96} height={120} alt="내 모습" />
+            <img class="sprite" src={draw_hero(worn.filter((g): g is gear => !!g).map((g) => g.id), color)} width={64} height={80} alt="내 모습" />
             <ul class="bag_worn">{SLOTS.map((s, i) => { const g = worn[i]; return <li key={s}><button class={g ? `r${g.rarity}${pick === g.uid ? ' is_on' : ''}` : 'is_empty'} disabled={!g} onClick={() => g && set_pick(g.uid)} aria-label={SLOT_NAMES[s]}>{g && <Icon id={g.id} />}</button><small>{SLOT_NAMES[s]}</small></li>; })}</ul>
             <ul class="bag_stats">{(Object.keys(STAT_NAMES) as stat[]).filter((k) => Math.round(gear.stat[k])).map((k) => <li key={k} class={gear.stat[k] < 0 ? 'is_bad' : ''}>{STAT_NAMES[k]} <b>{sign(Math.round(gear.stat[k]))}</b></li>)}</ul>
         </div>
